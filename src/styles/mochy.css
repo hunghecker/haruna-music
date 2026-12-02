@@ -535,6 +535,27 @@ body,
 }
 
 /* Full Player */
+.youtube-playback {
+  position: fixed;
+  z-index: 70;
+  inset-block-start: 18px;
+  inset-inline-end: 18px;
+  width: min(420px, calc(100vw - 32px));
+  color: var(--text);
+  background: var(--surface);
+  border: 1px solid var(--border);
+  border-radius: 14px;
+  overflow: hidden;
+  box-shadow: 0 12px 35px #0005;
+}
+.youtube-playback-header { display: flex; align-items: center; justify-content: space-between; gap: 10px; padding: 8px 12px; }
+.youtube-playback-header a { text-decoration: underline; }
+.youtube-playback iframe { display: block; width: 100%; height: max(200px, min(56vw, 236px)); border: 0; }
+@media (max-width: 1000px) {
+  .youtube-playback { inset: auto 8px 144px; margin-inline: auto; }
+  .mochy-app:has(.full-player) .youtube-playback { inset-block-end: 0; }
+  .mochy-app:has(.youtube-playback) .full-player { bottom: calc(54px + max(200px, min(56vw, 236px))); }
+}
 .full-player {
   position: fixed;
   inset: 0;

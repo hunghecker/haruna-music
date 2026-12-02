@@ -13,7 +13,7 @@ import { SettingsScreen } from './screens/SettingsScreen';
 import type { NavTab, Song } from './types/music';
 
 const MochyShell: React.FC = () => {
-  const { currentSong, settings } = usePlayer();
+  const { currentSong, settings, embeddedPlayback } = usePlayer();
   const [activeTab, setActiveTab] = useState<NavTab>('home');
   const [browseStack, setBrowseStack] = useState<string[]>([]);
   const [menuSong, setMenuSong] = useState<Song | null>(null);
@@ -56,6 +56,7 @@ const MochyShell: React.FC = () => {
       </div>
 
       <FullPlayer />
+      {embeddedPlayback}
       <ContextMenu
         song={menuSong}
         onClose={() => setMenuSong(null)}

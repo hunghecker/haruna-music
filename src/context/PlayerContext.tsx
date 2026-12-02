@@ -15,6 +15,7 @@ import {
   saveSettings,
 } from '../services/storage';
 import type { AppSettings, ListeningStats, RepeatMode, Song, UserPlaylist } from '../types/music';
+import { YouTubePlayback, type YouTubePlayer } from '../components/YouTubePlayback';
 import { recordRecapListening } from '../services/recap';
 
 export const EQ_FREQUENCIES = [60, 230, 910, 3600, 14000] as const;
@@ -35,6 +36,7 @@ interface PlayerContextValue {
   isPlaying: boolean;
   isLoading: boolean;
   streamError: string | null;
+  embeddedPlayback: React.ReactNode;
   currentTime: number;
   getPlaybackTime: () => number;
   duration: number;
@@ -123,7 +125,8 @@ async function extractDominantColor(url: string): Promise<string> {
 
 export const PlayerProvider: React.FC<{ children: React.ReactNode }> = ({ children }) => {
   const audioRef = useRef<HTMLAudioElement | null>(null);
-  const getPlaybackTime = useCallback(() => audioRef.current?.currentTime ?? 0, []);
+  const embeddedPlayer = useRef<YouTubePlayer | null>(null);
+  const getPlaybackTime = useCallback(() => embeddedPlayer.current?.getCurrentTime() ?? audioRef.current?.currentTime ?? 0, []);
   const audioCtxRef = useRef<AudioContext | null>(null);
   const filtersRef = useRef<BiquadFilterNode[]>([]);
   const localObjectUrlRef = useRef<string | null>(null);
@@ -149,6 +152,7 @@ export const PlayerProvider: React.FC<{ children: React.ReactNode }> = ({ childr
   const [isPlaying, setIsPlaying] = useState(false);
   const [isLoading, setIsLoading] = useState(false);
   const [streamError, setStreamError] = useState<string | null>(null);
+  const [embed, setEmbed] = useState<{ id: string; start: number; autoplay: boolean } | null>(null);
   const [currentTime, setCurrentTime] = useState(0);
   const [duration, setDuration] = useState(0);
   const [volume, setVolumeState] = useState(0.9);
@@ -199,6 +203,19 @@ export const PlayerProvider: React.FC<{ children: React.ReactNode }> = ({ childr
       const isOnline = audio.getAttribute('src')?.startsWith('/api/stream.php?');
       if (isOnline && !blockAutoplayRef.current && !streamRetryRef.current.attempted) {
         reloadStream();
+        return;
+      }
+      const id = isOnline ? new URL(audio.src).searchParams.get('id') : null;
+      if (import.meta.env?.MODE === 'vercel' && id && /^[\w-]{11}$/.test(id)) {
+        const start = streamRetryRef.current.resumeAt ?? lastPlaybackTime.current;
+        audio.pause();
+        audio.removeAttribute('src');
+        audio.load();
+        streamRetryRef.current.resumeAt = null;
+        setIsPlaying(false);
+        setIsLoading(false);
+        setStreamError(null);
+        setEmbed({ id, start, autoplay: !blockAutoplayRef.current });
         return;
       }
       streamRetryRef.current.resumeAt = null;
@@ -307,6 +324,7 @@ export const PlayerProvider: React.FC<{ children: React.ReactNode }> = ({ childr
 
   const expireSleepTimer = useCallback(() => {
     blockAutoplayRef.current = true;
+    embeddedPlayer.current?.pauseVideo();
     audioRef.current?.pause();
     setIsPlaying(false);
     setIsLoading(false);
@@ -330,6 +348,7 @@ export const PlayerProvider: React.FC<{ children: React.ReactNode }> = ({ childr
   useEffect(() => {
     const audio = audioRef.current;
     if (!audio) return;
+    setEmbed(null);
     if (audio.hasAttribute('src')) {
       audio.pause();
       audio.removeAttribute('src');
@@ -438,8 +457,9 @@ export const PlayerProvider: React.FC<{ children: React.ReactNode }> = ({ childr
   const prevTrack = useCallback(() => {
     const audio = audioRef.current;
     blockAutoplayRef.current = false;
-    if (audio && audio.currentTime > 3) {
-      audio.currentTime = 0;
+    if (getPlaybackTime() > 3) {
+      if (embeddedPlayer.current) embeddedPlayer.current.seekTo(0, true);
+      else if (audio) audio.currentTime = 0;
       return;
     }
     if (queueIndex > 0) {
@@ -449,30 +469,33 @@ export const PlayerProvider: React.FC<{ children: React.ReactNode }> = ({ childr
     } else if (audio) {
       audio.currentTime = 0;
     }
-  }, [queue.length, queueIndex, repeatMode]);
+  }, [queue.length, queueIndex, repeatMode, getPlaybackTime]);
 
   // Track listening time while playing
   useEffect(() => {
     const audio = audioRef.current;
     if (!isPlaying || !currentSong || !audio) return;
-    let previousTime = audio.currentTime;
+    let previousTime = getPlaybackTime();
     let previousTick = performance.now();
     const timer = window.setInterval(() => {
       setStats(addListeningSeconds(1));
-      const elapsed = audio.currentTime - previousTime;
+      const mediaTime = getPlaybackTime();
+      const elapsed = mediaTime - previousTime;
       const tick = performance.now();
       const wallSeconds = (tick - previousTick) / 1000;
-      previousTime = audio.currentTime;
+      previousTime = mediaTime;
       previousTick = tick;
-      const heardSeconds = elapsed / audio.playbackRate;
-      if (audio.paused || audio.seeking || heardSeconds <= 0 || heardSeconds > wallSeconds + 0.5) return;
+      const player = embeddedPlayer.current;
+      const heardSeconds = elapsed / (player ? 1 : audio.playbackRate);
+      if ((player ? player.getPlayerState() !== 1 : audio.paused || audio.seeking)
+        || heardSeconds <= 0 || heardSeconds > wallSeconds + 0.5) return;
       const seconds = Math.round(Math.min(heardSeconds, wallSeconds));
       if (!seconds) return;
       recordRecapListening(currentSong, seconds, !recapCountedPlay.current);
       recapCountedPlay.current = true;
     }, 1000);
     return () => window.clearInterval(timer);
-  }, [isPlaying, currentSong]);
+  }, [isPlaying, currentSong, getPlaybackTime]);
 
   // Handle track end & MediaSession handlers
   useEffect(() => {
@@ -484,8 +507,14 @@ export const PlayerProvider: React.FC<{ children: React.ReactNode }> = ({ childr
       if (timer?.mode === 'track' || (timer?.mode === 'time' && Date.now() >= timer.deadline)) {
         expireSleepTimer();
       } else if (repeatMode === 'one' || (repeatMode === 'all' && queue.length === 1)) {
-        audio.currentTime = 0;
-        void audio.play().catch(() => setIsPlaying(false));
+        const player = embeddedPlayer.current;
+        if (player) {
+          player.seekTo(0, true);
+          player.playVideo();
+        } else {
+          audio.currentTime = 0;
+          void audio.play().catch(() => setIsPlaying(false));
+        }
       } else {
         setIsPlaying(false);
         nextTrack();
@@ -496,10 +525,17 @@ export const PlayerProvider: React.FC<{ children: React.ReactNode }> = ({ childr
     if ('mediaSession' in navigator) {
       navigator.mediaSession.setActionHandler('play', () => {
         blockAutoplayRef.current = false;
+        if (embeddedPlayer.current) {
+          embeddedPlayer.current.playVideo();
+          return;
+        }
         if (audioCtxRef.current?.state === 'suspended') void audioCtxRef.current.resume().catch(() => {});
         void audio.play().catch(() => {});
       });
-      navigator.mediaSession.setActionHandler('pause', () => audio.pause());
+      navigator.mediaSession.setActionHandler('pause', () => {
+        if (embeddedPlayer.current) embeddedPlayer.current.pauseVideo();
+        else audio.pause();
+      });
       navigator.mediaSession.setActionHandler('nexttrack', nextTrack);
       navigator.mediaSession.setActionHandler('previoustrack', prevTrack);
     }
@@ -513,9 +549,12 @@ export const PlayerProvider: React.FC<{ children: React.ReactNode }> = ({ childr
     (song: Song, newQueue?: Song[]) => {
       blockAutoplayRef.current = false;
       const radioRequest = ++radioRequestRef.current;
-      if (currentSong === song && audioRef.current?.paused && audioRef.current.hasAttribute('src')) {
-        void audioCtxRef.current?.resume().catch(() => {});
-        void audioRef.current.play().catch(() => {});
+      if (currentSong === song) {
+        if (embeddedPlayer.current) embeddedPlayer.current.playVideo();
+        else if (audioRef.current?.paused && audioRef.current.hasAttribute('src')) {
+          void audioCtxRef.current?.resume().catch(() => {});
+          void audioRef.current.play().catch(() => {});
+        }
       }
       if (newQueue && newQueue.length > 0) {
         const idx = newQueue.findIndex((s) => s.id === song.id);
@@ -550,8 +589,11 @@ export const PlayerProvider: React.FC<{ children: React.ReactNode }> = ({ childr
       if (index < 0 || index >= queue.length) return;
       blockAutoplayRef.current = false;
       if (queue[index] === currentSong) {
-        if (audioCtxRef.current?.state === 'suspended') void audioCtxRef.current.resume().catch(() => {});
-        void audioRef.current?.play().catch(() => {});
+        if (embeddedPlayer.current) embeddedPlayer.current.playVideo();
+        else {
+          if (audioCtxRef.current?.state === 'suspended') void audioCtxRef.current.resume().catch(() => {});
+          void audioRef.current?.play().catch(() => {});
+        }
       }
       setQueue((prev) => ({ ...prev, index }));
     },
@@ -573,8 +615,20 @@ export const PlayerProvider: React.FC<{ children: React.ReactNode }> = ({ childr
   }, [playSong]);
 
   const togglePlay = useCallback(() => {
+    if (embed) {
+      const player = embeddedPlayer.current;
+      if (player?.getPlayerState() === 1) player.pauseVideo();
+      else player?.playVideo();
+      return;
+    }
     const audio = audioRef.current;
     if (!audio || !currentSong) return;
+    if (!audio.hasAttribute('src') && !currentSong.isLocal) {
+      blockAutoplayRef.current = false;
+      audio.src = getStreamUrl(currentSong.id);
+      void audio.play().catch(() => setIsLoading(false));
+      return;
+    }
     if (audio.paused) {
       blockAutoplayRef.current = false;
       if (audioCtxRef.current?.state === 'suspended') {
@@ -588,11 +642,16 @@ export const PlayerProvider: React.FC<{ children: React.ReactNode }> = ({ childr
     } else {
       audio.pause();
     }
-  }, [currentSong]);
+  }, [currentSong, embed]);
 
   const seekTo = useCallback((time: number) => {
     const audio = audioRef.current;
     if (!audio || !Number.isFinite(time)) return;
+    if (embeddedPlayer.current) {
+      embeddedPlayer.current.seekTo(Math.max(0, time), true);
+      setCurrentTime(Math.max(0, time));
+      return;
+    }
     const position = Math.max(0, Math.min(time, Number.isFinite(audio.duration) ? audio.duration : time));
     lastPlaybackTime.current = position;
     if (streamRetryRef.current.resumeAt !== null) streamRetryRef.current.resumeAt = position;
@@ -603,6 +662,7 @@ export const PlayerProvider: React.FC<{ children: React.ReactNode }> = ({ childr
   const setVolume = useCallback((vol: number) => {
     const clamped = Math.max(0, Math.min(1, vol));
     setVolumeState(clamped);
+    embeddedPlayer.current?.setVolume(clamped * 100);
     if (audioRef.current) audioRef.current.volume = clamped;
   }, []);
 
@@ -650,6 +710,7 @@ export const PlayerProvider: React.FC<{ children: React.ReactNode }> = ({ childr
 
   const clearQueue = useCallback(() => {
     radioRequestRef.current += 1;
+    embeddedPlayer.current?.pauseVideo();
     audioRef.current?.pause();
     setQueue({ songs: [], index: -1 });
     setPlayerOpen(false);
@@ -721,6 +782,41 @@ export const PlayerProvider: React.FC<{ children: React.ReactNode }> = ({ childr
     });
   }, []);
 
+  const onEmbedReady = useCallback((player: YouTubePlayer | null) => {
+    embeddedPlayer.current = player;
+    if (player) player.setVolume((audioRef.current?.volume ?? 0.9) * 100);
+  }, []);
+  const onEmbedState = useCallback((state: number) => {
+    setIsPlaying(state === 1);
+    setIsLoading(state === 3);
+    if (state === 1) setStreamError(null);
+    if (state === 0) audioRef.current?.dispatchEvent(new Event('ended'));
+  }, []);
+  const onEmbedError = useCallback(() => {
+    setIsPlaying(false);
+    setIsLoading(false);
+    setStreamError('YouTube không phát được video này trong Haruna.');
+  }, []);
+  const closeEmbed = useCallback(() => {
+    setEmbed(null);
+    setIsPlaying(false);
+    setIsLoading(false);
+    setStreamError('Đã đóng trình phát YouTube. Bấm Phát để thử lại.');
+  }, []);
+  useEffect(() => {
+    if (!embed) return;
+    const sync = () => {
+      const player = embeddedPlayer.current;
+      if (!player) return;
+      const time = player.getCurrentTime();
+      const length = player.getDuration();
+      if (Number.isFinite(time)) setCurrentTime(time);
+      if (Number.isFinite(length) && length > 0) setDuration(length);
+    };
+    const timer = window.setInterval(sync, 160);
+    return () => window.clearInterval(timer);
+  }, [embed]);
+
   return (
     <PlayerContext.Provider
       value={{
@@ -730,6 +826,10 @@ export const PlayerProvider: React.FC<{ children: React.ReactNode }> = ({ childr
         isPlaying,
         isLoading,
         streamError,
+        embeddedPlayback: embed && embed.id === currentSong?.id && (
+          <YouTubePlayback id={embed.id} title={currentSong.title} start={embed.start} autoplay={embed.autoplay}
+            onReady={onEmbedReady} onState={onEmbedState} onError={onEmbedError} onClose={closeEmbed} />
+        ),
         currentTime,
         getPlaybackTime,
         duration,

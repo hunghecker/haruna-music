@@ -169,6 +169,16 @@ export const FullPlayer: React.FC = () => {
   );
 
   const liked = isLiked(currentSong.id);
+  const playbackError = streamError && (
+    <div className="fp-error">
+      <div>{streamError}</div>
+      {!currentSong.isLocal && /^[\w-]{11}$/.test(currentSong.id) && (
+        <a href={`https://www.youtube.com/watch?v=${currentSong.id}`} target="_blank" rel="noopener noreferrer">
+          Mở bài trên YouTube
+        </a>
+      )}
+    </div>
+  );
   const progressPct = duration > 0 ? Math.min(100, (currentTime / duration) * 100) : 0;
 
   const currentLine = lyrics?.synced[activeLyricIdx];
@@ -226,7 +236,7 @@ export const FullPlayer: React.FC = () => {
               </button>
               <button type="button" className="ipod-center-btn" onClick={togglePlay} aria-label="Select" />
             </div>
-            {streamError && <div className="fp-error">{streamError}</div>}
+            {playbackError}
           </div>
         )}
 
@@ -262,7 +272,7 @@ export const FullPlayer: React.FC = () => {
                 {liveLyric}
               </button>
             )}
-            {streamError && <div className="fp-error">{streamError}</div>}
+            {playbackError}
             <div className="fp-progress-wrap">
               <input
                 type="range"
@@ -307,7 +317,7 @@ export const FullPlayer: React.FC = () => {
               <div className="fp-artist">{currentSong.artist}</div>
               <div className="fp-title" style={{ fontSize: 15 }}>{currentSong.title}</div>
             </div>
-            {streamError && <div className="fp-error">{streamError}</div>}
+            {playbackError}
           </div>
         )}
 
@@ -332,7 +342,7 @@ export const FullPlayer: React.FC = () => {
               </button>
             </div>
 
-            {streamError && <div className="fp-error">{streamError}</div>}
+            {playbackError}
 
             <div className="fp-progress-wrap">
               <input

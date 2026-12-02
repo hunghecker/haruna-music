@@ -1,0 +1,531 @@
+import type { IncomingMessage, ServerResponse } from 'node:http';
+
+interface CachedStream {
+  url: string;
+  ua: string;
+  mimeType: string;
+  contentLength: number;
+  bitrate?: number;
+  expiresAt: number;
+}
+
+const streamCache = new Map<string, CachedStream>();
+const CHUNK_SIZE = 1024 * 1024; // 1MB bounded range chunks
+let cachedVisionOsVisitor: { id: string; expiresAt: number } | null = null;
+
+const VISIONOS_CLIENT = {
+  clientName: 'VISIONOS',
+  clientVersion: '1.04',
+  clientScreen: 'WATCH',
+  platform: 'MOBILE',
+  osName: 'visionOS',
+  osVersion: '26.6.0.23O770',
+  deviceMake: 'Apple',
+  deviceModel: 'RealityDevice17,1',
+  gl: 'US',
+  hl: 'en',
+  utcOffsetMinutes: 0,
+};
+const VISIONOS_UA = 'com.google.visionos.youtube/1.04(RealityDevice17,1; U; CPU visionOS 26_6_0 like Mac OS X; US)';
+
+async function getVisionOsVisitorId(forceRefresh = false): Promise<string | null> {
+  if (!forceRefresh && cachedVisionOsVisitor && cachedVisionOsVisitor.expiresAt > Date.now()) {
+    return cachedVisionOsVisitor.id;
+  }
+  try {
+    const res = await fetch('https://www.youtube.com/youtubei/v1/visitor_id?prettyPrint=false', {
+      method: 'POST',
+      headers: {
+        'Content-Type': 'application/json',
+        'User-Agent': VISIONOS_UA,
+        'X-Goog-Api-Format-Version': '2',
+        'X-YouTube-Client-Name': '101',
+        'X-YouTube-Client-Version': '1.04',
+      },
+      body: JSON.stringify({ context: { client: VISIONOS_CLIENT } }),
+    });
+    if (!res.ok) return null;
+    const j = await res.json();
+    const id = j?.responseContext?.visitorData;
+    if (typeof id === 'string' && id.length > 0) {
+      cachedVisionOsVisitor = { id, expiresAt: Date.now() + 30 * 60 * 1000 };
+      return id;
+    }
+  } catch {
+    // ignore
+  }
+  return null;
+}
+
+async function validateAndBuildEntry(
+  videoId: string,
+  candidate: { url: string; mimeType: string; bitrate?: number; contentLength?: string },
+  ua: string,
+  verifyEndByte: boolean,
+): Promise<CachedStream | null> {
+  try {
+    const probe = await fetch(candidate.url, {
+      headers: { 'User-Agent': ua, Range: 'bytes=0-0' },
+    });
+    if (probe.status !== 200 && probe.status !== 206) return null;
+
+    let total = Number(candidate.contentLength || 0);
+    if (!total) {
+      const cr = probe.headers.get('content-range') || '';
+      const m = cr.match(/\/(\d+)/);
+      if (m) total = Number(m[1]);
+    }
+    if (total <= 0) return null;
+
+    if (verifyEndByte && total > 1) {
+      const endProbe = await fetch(candidate.url, {
+        headers: { 'User-Agent': ua, Range: `bytes=${total - 1}-${total - 1}` },
+      });
+      if (endProbe.status !== 200 && endProbe.status !== 206) return null;
+    }
+
+    const entry: CachedStream = {
+      url: candidate.url,
+      ua,
+      mimeType: candidate.mimeType.split(';')[0].trim() || 'audio/mp4',
+      contentLength: total,
+      bitrate: candidate.bitrate,
+      expiresAt: Date.now() + 5 * 60 * 1000,
+    };
+    streamCache.set(videoId, entry);
+    return entry;
+  } catch {
+    return null;
+  }
+}
+
+async function resolveStream(videoId: string, piped: string): Promise<CachedStream | null> {
+  const cached = streamCache.get(videoId);
+  if (cached && cached.expiresAt > Date.now()) {
+    return cached;
+  }
+
+  type AudioFmt = { url: string; mimeType: string; bitrate?: number; contentLength?: string };
+
+  const sortAudioFormats = (formats: AudioFmt[]) =>
+    formats.sort((a, b) => {
+      const aMp4 = a.mimeType.startsWith('audio/mp4') ? 1 : 0;
+      const bMp4 = b.mimeType.startsWith('audio/mp4') ? 1 : 0;
+      if (aMp4 !== bMp4) return bMp4 - aMp4;
+      return (b.bitrate || 0) - (a.bitrate || 0);
+    });
+
+  // 1. Primary: VISIONOS with minted visitorData (serves full file without PoToken)
+  for (let attempt = 0; attempt < 2; attempt++) {
+    try {
+      const visitorData = await getVisionOsVisitorId(attempt > 0);
+      if (!visitorData) break;
+      const r = await fetch('https://www.youtube.com/youtubei/v1/player?prettyPrint=false', {
+        method: 'POST',
+        headers: {
+          'Content-Type': 'application/json',
+          'User-Agent': VISIONOS_UA,
+          'X-Goog-Api-Format-Version': '2',
+          'X-YouTube-Client-Name': '101',
+          'X-YouTube-Client-Version': '1.04',
+          'X-Goog-Visitor-Id': visitorData,
+        },
+        body: JSON.stringify({
+          context: { client: { ...VISIONOS_CLIENT, visitorData } },
+          videoId,
+          contentCheckOk: true,
+          racyCheckOk: true,
+        }),
+      });
+      if (!r.ok) continue;
+      const j = await r.json();
+      if (j?.playabilityStatus?.status === 'LOGIN_REQUIRED') {
+        // Burned visitor id -> mint fresh one on next attempt
+        continue;
+      }
+      const formats: AudioFmt[] = (j?.streamingData?.adaptiveFormats || []).filter(
+        (f: AudioFmt) => f.url && f.mimeType?.startsWith('audio/'),
+      );
+      sortAudioFormats(formats);
+      for (const cand of formats) {
+        const entry = await validateAndBuildEntry(videoId, cand, VISIONOS_UA, true);
+        if (entry) return entry;
+      }
+      break;
+    } catch {
+      break;
+    }
+  }
+
+  // 2. Fallback clients: IOS & ANDROID_VR
+  const clients = [
+    {
+      client: {
+        clientName: 'IOS',
+        clientVersion: '21.03.1',
+        deviceMake: 'Apple',
+        deviceModel: 'iPhone16,2',
+        osName: 'iPhone',
+        osVersion: '18.2.22C152',
+        hl: 'en',
+        gl: 'US',
+      },
+      ua: 'com.google.ios.youtube/21.03.1 (iPhone16,2; U; CPU iOS 18_2 like Mac OS X;)',
+    },
+    {
+      client: {
+        clientName: 'ANDROID_VR',
+        clientVersion: '1.61.48',
+        deviceMake: 'Oculus',
+        deviceModel: 'Quest 3',
+        osName: 'Android',
+        osVersion: '12',
+        hl: 'en',
+        gl: 'US',
+      },
+      ua: 'com.google.android.apps.youtube.vr.oculus/1.61.48 (Linux; U; Android 12; en_US; Oculus Quest 3; Build/SQ3A.220605.009.A1; Cronet/132.0.6808.3)',
+    },
+  ];
+
+  for (const c of clients) {
+    try {
+      const r = await fetch('https://www.youtube.com/youtubei/v1/player?prettyPrint=false', {
+        method: 'POST',
+        headers: {
+          'Content-Type': 'application/json',
+          'User-Agent': c.ua,
+        },
+        body: JSON.stringify({
+          context: { client: c.client },
+          videoId,
+          contentCheckOk: true,
+          racyCheckOk: true,
+        }),
+      });
+      if (!r.ok) continue;
+      const j = await r.json();
+      const formats: AudioFmt[] = (j?.streamingData?.adaptiveFormats || []).filter(
+        (f: AudioFmt) => f.url && f.mimeType?.startsWith('audio/'),
+      );
+      if (formats.length === 0) continue;
+      sortAudioFormats(formats);
+
+      for (const candidate of formats) {
+        const entry = await validateAndBuildEntry(videoId, candidate, c.ua, false);
+        if (entry) return entry;
+      }
+    } catch {
+      // try next client
+    }
+  }
+
+  if (piped) {
+    try {
+      const pr = await fetch(`${piped}/streams/${encodeURIComponent(videoId)}`);
+      if (pr.ok) {
+        const pj = await pr.json();
+        const list = (pj?.audioStreams || []) as AudioFmt[];
+        if (list.length > 0) {
+          list.sort((a, b) => (b.bitrate || 0) - (a.bitrate || 0));
+          const top = list[0];
+          const probe = await fetch(top.url, { headers: { Range: 'bytes=0-0' } });
+          const cr = probe.headers.get('content-range') || '';
+          const m = cr.match(/\/(\d+)/);
+          const total = Number(top.contentLength || m?.[1] || 0);
+          if (total > 0) {
+            const entry: CachedStream = {
+              url: top.url,
+              ua: 'Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36',
+              mimeType: (top.mimeType || 'audio/mp4').split(';')[0].trim(),
+              contentLength: total,
+              bitrate: top.bitrate,
+              expiresAt: Date.now() + 5 * 60 * 1000,
+            };
+            streamCache.set(videoId, entry);
+            return entry;
+          }
+        }
+      }
+    } catch {
+      // ignore
+    }
+  }
+
+  return null;
+}
+
+export async function handleMusicApi(req: IncomingMessage, res: ServerResponse, route?: string, allowClientPiped = false) {
+  const urlObj = new URL(req.url || '/', 'http://localhost');
+  const path = route || urlObj.pathname;
+
+  res.setHeader('Access-Control-Allow-Origin', '*');
+
+  if (path === '/api/spotify-album.php') {
+    res.setHeader('Content-Type', 'application/json; charset=utf-8');
+    const id = urlObj.searchParams.get('id') || '';
+    try {
+      if (!/^[a-zA-Z0-9]{22}$/.test(id)) {
+        res.statusCode = 400;
+        res.end(JSON.stringify({ error: 'Invalid album ID' }));
+        return;
+      }
+      const upstream = await fetch('https://open.spotify.com/embed/album/' + id, { signal: AbortSignal.timeout(12000), redirect: 'error' });
+      const match = (await upstream.text()).match(/<script id="__NEXT_DATA__"[^>]*>(.*?)<\/script>/s);
+      const album = match && JSON.parse(match[1])?.props?.pageProps?.state?.data?.entity;
+      if (!upstream.ok || !album?.trackList?.length) throw new Error('Album unavailable');
+      const tracks = album.trackList.map((track: { title: string; subtitle: string; duration: number }) => ({
+        title: track.title, artist: track.subtitle, duration: track.duration / 1000,
+      }));
+      res.end(JSON.stringify({ title: album.title || album.name, tracks }));
+    } catch {
+      res.statusCode = 502;
+      res.end(JSON.stringify({ error: 'Spotify album unavailable' }));
+    }
+    return;
+  }
+
+  if (path === '/api/health.php') {
+    res.setHeader('Content-Type', 'application/json; charset=utf-8');
+    res.end(JSON.stringify({ ok: true, service: 'haruna-music-api', node: process.version }));
+    return;
+  }
+
+  if (path === '/api/lyrics.php') {
+    const title = (urlObj.searchParams.get('title') || '').trim();
+    const artist = (urlObj.searchParams.get('artist') || '').trim();
+    const album = (urlObj.searchParams.get('album') || '').trim();
+    const duration = urlObj.searchParams.get('duration') || '';
+
+    res.setHeader('Content-Type', 'application/json; charset=utf-8');
+    let plainResult;
+    try {
+      const params = new URLSearchParams({ track_name: title, artist_name: artist });
+      if (album) params.set('album_name', album);
+      if (duration) params.set('duration', duration);
+
+      const r1 = await fetch(`https://lrclib.net/api/get?${params.toString()}`, {
+        headers: { 'User-Agent': 'MochyMusicWeb/1.0' },
+      });
+      if (r1.ok) {
+        const data = await r1.json();
+        if (data?.syncedLyrics) {
+          res.end(JSON.stringify({ source: 'lrclib', data }));
+          return;
+        }
+        if (data?.plainLyrics) plainResult = data;
+      }
+
+      const r2 = await fetch(`https://lrclib.net/api/search?q=${encodeURIComponent(title)}`, {
+        headers: { 'User-Agent': 'MochyMusicWeb/1.0' },
+      });
+      if (r2.ok) {
+        const list = await r2.json();
+        if (Array.isArray(list) && list.length > 0) {
+          res.end(JSON.stringify({ source: 'lrclib-search', data: plainResult, candidates: list }));
+          return;
+        }
+      }
+      res.end(JSON.stringify({ source: plainResult ? 'lrclib' : 'none', data: plainResult ?? null }));
+    } catch (err) {
+      if (plainResult) {
+        res.end(JSON.stringify({ source: 'lrclib', data: plainResult }));
+        return;
+      }
+      res.statusCode = 502;
+      res.end(JSON.stringify({ error: String(err) }));
+    }
+    return;
+  }
+
+  if (path === '/api/innertube.php' && req.method === 'POST') {
+    res.setHeader('Content-Type', 'application/json; charset=utf-8');
+    const chunks: Buffer[] = [];
+    let bytes = 0;
+    for await (const chunk of req) {
+      if (bytes <= 128 * 1024) chunks.push(chunk);
+      bytes += chunk.length;
+    }
+    if (bytes > 128 * 1024) {
+      res.statusCode = 413;
+      res.end(JSON.stringify({ error: 'Request too large' }));
+      return;
+    }
+    const raw = Buffer.concat(chunks).toString('utf-8');
+    try {
+      const input = JSON.parse(raw);
+      const endpoint = input.endpoint || '';
+      const allowed = ['browse', 'search', 'next', 'player', 'music/get_search_suggestions'];
+      if (!allowed.includes(endpoint)) {
+        res.statusCode = 400;
+        res.end(JSON.stringify({ error: 'Unsupported endpoint' }));
+        return;
+      }
+      const body = input.body || {};
+      if (!body.context) {
+        body.context = {
+          client: {
+            clientName: 'WEB_REMIX',
+            clientVersion: '1.20250101.01.00',
+            hl: input.hl || 'en',
+            gl: input.gl || 'US',
+          },
+        };
+      }
+      const upstream = await fetch(`https://music.youtube.com/youtubei/v1/${endpoint}?prettyPrint=false`, {
+        method: 'POST',
+        headers: {
+          'Content-Type': 'application/json',
+          Origin: 'https://music.youtube.com',
+          Referer: 'https://music.youtube.com/',
+          'User-Agent': 'Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/131.0.0.0 Safari/537.36',
+        },
+        body: JSON.stringify(body),
+      });
+      res.statusCode = upstream.status;
+      const text = await upstream.text();
+      res.end(text);
+    } catch (err) {
+      res.statusCode = 502;
+      res.end(JSON.stringify({ error: String(err) }));
+    }
+    return;
+  }
+
+  if (path === '/api/stream.php') {
+    const videoId = (urlObj.searchParams.get('id') || '').replace(/[^a-zA-Z0-9_-]/g, '');
+    const piped = (allowClientPiped ? urlObj.searchParams.get('piped') || '' : '').replace(/\/+$/, '');
+    const infoOnly = urlObj.searchParams.get('info') === '1';
+
+    if (!videoId) {
+      res.statusCode = 400;
+      res.end(JSON.stringify({ error: 'Missing video id' }));
+      return;
+    }
+
+    if (urlObj.searchParams.has('retry')) streamCache.delete(videoId);
+    let chosen = await resolveStream(videoId, piped);
+    if (!chosen) {
+      res.statusCode = 404;
+      res.setHeader('Content-Type', 'application/json');
+      res.end(JSON.stringify({ error: 'No playable audio stream found' }));
+      return;
+    }
+
+    if (infoOnly) {
+      res.setHeader('Content-Type', 'application/json');
+      res.end(
+        JSON.stringify({
+          mimeType: chosen.mimeType,
+          bitrate: chosen.bitrate,
+          contentLength: chosen.contentLength,
+        }),
+      );
+      return;
+    }
+
+    const total = chosen.contentLength;
+    let start = 0;
+    let end = total - 1;
+    let isPartial = false;
+
+    const rangeHeader = req.headers.range;
+    if (rangeHeader) {
+      const match = /^bytes=(\d*)-(\d*)$/i.exec(rangeHeader.trim());
+      if (!match) {
+        res.statusCode = 416;
+        res.setHeader('Content-Range', `bytes */${total}`);
+        res.end();
+        return;
+      }
+      const [, sStr, eStr] = match;
+      if (sStr === '' && eStr !== '') {
+        const suffix = Number(eStr);
+        start = Math.max(0, total - suffix);
+        end = total - 1;
+      } else if (sStr !== '') {
+        start = Number(sStr);
+        end = eStr !== '' ? Math.min(Number(eStr), total - 1) : total - 1;
+      }
+      if (Number.isNaN(start) || Number.isNaN(end) || start < 0 || start >= total || start > end) {
+        res.statusCode = 416;
+        res.setHeader('Content-Range', `bytes */${total}`);
+        res.end();
+        return;
+      }
+      isPartial = true;
+    }
+
+    res.statusCode = isPartial ? 206 : 200;
+    res.setHeader('Content-Type', chosen.mimeType);
+    res.setHeader('Accept-Ranges', 'bytes');
+    res.setHeader('Content-Length', String(end - start + 1));
+    if (isPartial) {
+      res.setHeader('Content-Range', `bytes ${start}-${end}/${total}`);
+    }
+
+    if (req.method === 'HEAD') {
+      res.end();
+      return;
+    }
+
+    let aborted = false;
+    const abortCtrl = new AbortController();
+    res.on('close', () => {
+      aborted = true;
+      abortCtrl.abort();
+    });
+
+    try {
+      let offset = start;
+      while (offset <= end && !aborted && !res.destroyed) {
+        const chunkEnd = Math.min(offset + CHUNK_SIZE - 1, end);
+        const fetchChunk = (stream: CachedStream) => fetch(stream.url, {
+          headers: {
+            'User-Agent': stream.ua,
+            Range: `bytes=${offset}-${chunkEnd}`,
+          },
+          signal: abortCtrl.signal,
+        });
+        let upstream = await fetchChunk(chosen);
+
+        // If cached URL expired/403 mid-stream, refresh once
+        if (upstream.status === 403 || upstream.status === 410) {
+          await upstream.body?.cancel();
+          streamCache.delete(videoId);
+          const refreshed = await resolveStream(videoId, piped);
+          if (!refreshed || refreshed.contentLength !== total || refreshed.mimeType !== chosen.mimeType) {
+            throw new Error('Stream changed; reopen audio');
+          }
+          chosen = refreshed;
+          upstream = await fetchChunk(chosen);
+        }
+
+        const expectedRange = `bytes ${offset}-${chunkEnd}/${total}`;
+        if (upstream.status !== 206 || upstream.headers.get('content-range') !== expectedRange) {
+          await upstream.body?.cancel();
+          throw new Error(`Upstream HTTP ${upstream.status}`);
+        }
+        const chunk = Buffer.from(await upstream.arrayBuffer());
+        if (chunk.length !== chunkEnd - offset + 1) throw new Error('Incomplete upstream range');
+        if (aborted || res.destroyed) break;
+        offset += chunk.length;
+        await new Promise<void>((resolve, reject) => res.write(chunk, error => error ? reject(error) : resolve()));
+      }
+      if (!res.destroyed) res.end();
+    } catch (err) {
+      if (!aborted && !res.headersSent) {
+        res.statusCode = 502;
+        res.removeHeader('Content-Length');
+        res.removeHeader('Content-Range');
+        res.setHeader('Content-Type', 'text/plain');
+        res.end(String(err));
+      } else if (!res.destroyed) {
+        res.destroy();
+      }
+    }
+    return;
+  }
+
+  res.statusCode = 404;
+  res.end(JSON.stringify({ error: 'API route not found' }));
+}

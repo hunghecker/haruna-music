@@ -1,0 +1,74 @@
+import React, { useState } from 'react';
+import { BottomNav } from './components/BottomNav';
+import { ContextMenu } from './components/ContextMenu';
+import { FullPlayer } from './components/FullPlayer';
+import { MiniPlayer } from './components/MiniPlayer';
+import { PlayerProvider, usePlayer } from './context/PlayerContext';
+import { DetailScreen } from './screens/DetailScreen';
+import { HomeScreen } from './screens/HomeScreen';
+import { LibraryScreen } from './screens/LibraryScreen';
+import { MochyScreen } from './screens/MochyScreen';
+import { SearchScreen } from './screens/SearchScreen';
+import { SettingsScreen } from './screens/SettingsScreen';
+import type { NavTab, Song } from './types/music';
+
+const MochyShell: React.FC = () => {
+  const { currentSong, settings } = usePlayer();
+  const [activeTab, setActiveTab] = useState<NavTab>('home');
+  const [browseStack, setBrowseStack] = useState<string[]>([]);
+  const [menuSong, setMenuSong] = useState<Song | null>(null);
+
+  const currentBrowseId = browseStack[browseStack.length - 1] || null;
+
+  const openBrowse = (browseId: string) => {
+    setBrowseStack((prev) => [...prev, browseId]);
+  };
+
+  const handleTabSelect = (tab: NavTab) => {
+    setBrowseStack([]);
+    setActiveTab(tab);
+  };
+
+  return (
+    <div className={`mochy-app blur-${settings.glassBlur}`} data-theme={settings.theme === 'light' ? 'light' : 'dark'}>
+      <main className={`mochy-main${currentSong ? ' has-mini-player' : ''}`}>
+        {currentBrowseId ? (
+          <DetailScreen
+            browseId={currentBrowseId}
+            onBack={() => setBrowseStack((prev) => prev.slice(0, -1))}
+            onOpenBrowse={openBrowse}
+            onOpenMenu={setMenuSong}
+          />
+        ) : (
+          <>
+            {activeTab === 'home' && <HomeScreen onOpenBrowse={openBrowse} onOpenMenu={setMenuSong} />}
+            {activeTab === 'search' && <SearchScreen onOpenBrowse={openBrowse} onOpenMenu={setMenuSong} />}
+            {activeTab === 'library' && <LibraryScreen onOpenMenu={setMenuSong} />}
+            {activeTab === 'mochy' && <MochyScreen onOpenSettings={() => setActiveTab('settings')} />}
+            {activeTab === 'settings' && <SettingsScreen onBack={() => setActiveTab('mochy')} />}
+          </>
+        )}
+      </main>
+
+      <div className="floating-dock">
+        <MiniPlayer />
+        <BottomNav activeTab={activeTab === 'settings' ? 'mochy' : activeTab} onSelect={handleTabSelect} />
+      </div>
+
+      <FullPlayer />
+      <ContextMenu
+        song={menuSong}
+        onClose={() => setMenuSong(null)}
+        onNavigateBrowse={(id) => openBrowse(id)}
+      />
+    </div>
+  );
+};
+
+export const App: React.FC = () => (
+  <PlayerProvider>
+    <MochyShell />
+  </PlayerProvider>
+);
+
+export default App;

@@ -1,0 +1,309 @@
+import React, { useEffect, useMemo, useRef, useState } from 'react';
+import { ChevronRight, Dices, Loader2, Play, RefreshCw } from 'lucide-react';
+import { ArtworkThumb, MochyMascotIcon } from '../components/MochyIcons';
+import { SongRow } from '../components/SongRow';
+import { usePlayer } from '../context/PlayerContext';
+import { fetchDiscoverSections, fetchHome } from '../services/innertube';
+import type { HomeSection, MoodChip, Song } from '../types/music';
+
+interface HomeScreenProps {
+  onOpenBrowse: (browseId: string) => void;
+  onOpenMenu: (song: Song) => void;
+}
+
+export const HomeScreen: React.FC<HomeScreenProps> = ({ onOpenBrowse, onOpenMenu }) => {
+  const { settings, history, likedSongs, playSong } = usePlayer();
+  const [chips, setChips] = useState<MoodChip[]>([]);
+  const [selectedChip, setSelectedChip] = useState<string | null>(null);
+  const [sections, setSections] = useState<HomeSection[]>([]);
+  const [loading, setLoading] = useState(true);
+  const [error, setError] = useState<string | null>(null);
+
+  const [gachaRolling, setGachaRolling] = useState(false);
+  const [gachaLanded, setGachaLanded] = useState(false);
+  const gachaTrackRef = useRef<HTMLDivElement>(null);
+  const gachaOffset = useRef(0);
+  const gachaFrame = useRef(0);
+
+  useEffect(() => () => cancelAnimationFrame(gachaFrame.current), []);
+  const [pointerKick, setPointerKick] = useState(false);
+
+  const gachaPool = useMemo(() => {
+    const map = new Map<string, Song>();
+    for (const s of [...history, ...likedSongs]) map.set(s.id, s);
+    for (const sec of sections) {
+      for (const it of sec.items) {
+        if (it.kind === 'song') map.set(it.song.id, it.song);
+      }
+    }
+    return Array.from(map.values());
+  }, [history, likedSongs, sections]);
+
+  const gachaReelItems = useMemo(() => {
+    if (gachaPool.length === 0) return [];
+    const base = gachaPool.slice(0, 12);
+    // Repeat items to form a long vertical reel
+    return [...base, ...base, ...base, ...base];
+  }, [gachaPool]);
+
+  const playGachaSound = (type: 'tick' | 'win') => {
+    try {
+      const Ctx = window.AudioContext || (window as unknown as { webkitAudioContext: typeof AudioContext }).webkitAudioContext;
+      const ctx = new Ctx();
+      const osc = ctx.createOscillator();
+      const gain = ctx.createGain();
+      osc.connect(gain);
+      gain.connect(ctx.destination);
+      if (type === 'tick') {
+        osc.type = 'triangle';
+        osc.frequency.setValueAtTime(680, ctx.currentTime);
+        gain.gain.setValueAtTime(0.06, ctx.currentTime);
+        gain.gain.exponentialRampToValueAtTime(0.001, ctx.currentTime + 0.035);
+        osc.start();
+        osc.stop(ctx.currentTime + 0.04);
+      } else {
+        osc.type = 'sine';
+        osc.frequency.setValueAtTime(523.25, ctx.currentTime);
+        osc.frequency.setValueAtTime(659.25, ctx.currentTime + 0.08);
+        osc.frequency.setValueAtTime(783.99, ctx.currentTime + 0.16);
+        gain.gain.setValueAtTime(0.12, ctx.currentTime);
+        gain.gain.exponentialRampToValueAtTime(0.001, ctx.currentTime + 0.45);
+        osc.start();
+        osc.stop(ctx.currentTime + 0.46);
+      }
+      setTimeout(() => ctx.close().catch(() => {}), 600);
+    } catch {
+      // AudioContext optional
+    }
+  };
+
+  const handleGacha = () => {
+    if (gachaRolling) return;
+    if (gachaPool.length === 0) {
+      const firstCard = sections.flatMap((s) => s.items).find((it) => it.kind === 'card');
+      if (firstCard && firstCard.kind === 'card') onOpenBrowse(firstCard.card.id);
+      return;
+    }
+
+    const baseCount = Math.min(gachaPool.length, 12);
+    const winnerIdx = Math.floor(Math.random() * baseCount);
+    const won = gachaPool[winnerIdx];
+    const itemHeight = 128; // 116px art + 12px gap
+    const targetIndex = baseCount * 2 + winnerIdx;
+    const targetOffset = targetIndex * itemHeight;
+    const startOffset = gachaOffset.current % (baseCount * itemHeight);
+    const duration = window.matchMedia('(prefers-reduced-motion: reduce)').matches ? 1 : 3800;
+    const startTime = performance.now();
+    let lastTickStep = -1;
+
+    setGachaRolling(true);
+    setGachaLanded(false);
+
+    const step = (now: number) => {
+      const t = Math.min(1, (now - startTime) / duration);
+      // Ease-out cubic/quartic deceleration like Mochy's GachaRollEasing
+      const eased = 1 - Math.pow(1 - t, 3.6);
+      const current = startOffset + (targetOffset - startOffset) * eased;
+      gachaOffset.current = current;
+      if (gachaTrackRef.current) gachaTrackRef.current.style.transform = `translateY(-${current}px)`;
+
+      const currentStep = Math.floor(current / itemHeight);
+      if (currentStep !== lastTickStep && t < 0.98) {
+        lastTickStep = currentStep;
+        playGachaSound('tick');
+        setPointerKick(true);
+        setTimeout(() => setPointerKick(false), 75);
+      }
+
+      if (t < 1) {
+        gachaFrame.current = requestAnimationFrame(step);
+      } else {
+        setGachaRolling(false);
+        setGachaLanded(true);
+        playGachaSound('win');
+        playSong(won, gachaPool);
+        setTimeout(() => setGachaLanded(false), 900);
+      }
+    };
+
+    gachaFrame.current = requestAnimationFrame(step);
+  };
+
+  const load = async (params?: string) => {
+    setLoading(true);
+    setError(null);
+    try {
+      if (!params) {
+        const [homeRes, discoverRes] = await Promise.all([
+          fetchHome(),
+          fetchDiscoverSections().catch(() => [] as HomeSection[]),
+        ]);
+        setChips(homeRes.chips);
+        setSections([...discoverRes, ...homeRes.sections]);
+      } else {
+        const res = await fetchHome(params);
+        setSections(res.sections);
+      }
+    } catch {
+      setError('Chưa tải được nhạc. Hãy kiểm tra kết nối và thử lại.');
+    } finally {
+      setLoading(false);
+    }
+  };
+
+  useEffect(() => {
+    load();
+  }, []);
+
+  const handleChip = (chip: MoodChip) => {
+    if (selectedChip === chip.params) {
+      setSelectedChip(null);
+      load();
+    } else {
+      setSelectedChip(chip.params);
+      load(chip.params);
+    }
+  };
+
+  const hour = new Date().getHours();
+  const greeting = hour < 12 ? 'Chào buổi sáng' : hour < 18 ? 'Chào buổi chiều' : 'Chào buổi tối';
+
+  return (
+    <div className="screen home-screen">
+      <header className="screen-header">
+        <div className="brand-row">
+          <MochyMascotIcon filled size={26} />
+          <div>
+            <div className="header-kicker">{greeting}</div>
+            <h1 className="screen-title">{settings.username || 'Haruna'}</h1>
+          </div>
+        </div>
+        <button type="button" className="icon-btn" onClick={() => load(selectedChip || undefined)} aria-label="Refresh">
+          <RefreshCw size={18} className={loading ? 'spin' : ''} />
+        </button>
+      </header>
+
+      {chips.length > 0 && (
+        <div className="chips-row">
+          {chips.map((c) => (
+            <button
+              key={c.params}
+              type="button"
+              className={`chip-btn ${selectedChip === c.params ? 'active' : ''}`}
+              onClick={() => handleChip(c)}
+            >
+              {c.title}
+            </button>
+          ))}
+        </div>
+      )}
+
+      {!selectedChip && (
+        <section className={`gacha-hero ${gachaLanded ? 'landed' : ''}`} onClick={handleGacha}>
+          <div className="gacha-left">
+            <div className={`gacha-play-triangle ${pointerKick ? 'kick' : ''}`}>
+              <Play size={44} fill="#f29393" color="#f29393" />
+            </div>
+            <h2 className="gacha-title">Gacha</h2>
+            <button
+              type="button"
+              className="gacha-btn"
+              disabled={gachaRolling}
+              onClick={(e) => {
+                e.stopPropagation();
+                handleGacha();
+              }}
+            >
+              <Dices size={16} className={gachaRolling ? 'spin' : ''} />
+              <span>{gachaRolling ? 'Đang quay…' : 'Phát ngẫu nhiên'}</span>
+            </button>
+          </div>
+          <div className="gacha-reel-window" aria-hidden="true">
+            <div
+              className="gacha-reel-track"
+              ref={gachaTrackRef}
+            >
+              {gachaReelItems.map((song, idx) => (
+                <div key={`${song.id}-${idx}`} className="gacha-reel-item">
+                  {song.thumbnail ? (
+                    <img src={song.thumbnail} alt="" loading="lazy" referrerPolicy="no-referrer" className="gacha-reel-art" />
+                  ) : (
+                    <ArtworkThumb alt="" size={116} rounded="14px" className="gacha-reel-art" />
+                  )}
+                </div>
+              ))}
+            </div>
+          </div>
+        </section>
+      )}
+
+      {history.length > 0 && !selectedChip && (
+        <section className="home-section">
+          <h2 className="section-title section-title-arrow">
+            <span>Phát gần đây</span>
+            <ChevronRight size={18} />
+          </h2>
+          <div className="cards-row">
+            {history.slice(0, 12).map((song) => (
+              <div key={song.id} className="media-card" onClick={() => playSong(song, history)}>
+                <ArtworkThumb src={song.thumbnail} alt={song.title} size={136} rounded="14px" />
+                <div className="card-title">{song.title}</div>
+                <div className="card-sub">{song.artist}</div>
+              </div>
+            ))}
+          </div>
+        </section>
+      )}
+
+      {loading && sections.length === 0 ? (
+        <div className="center-state">
+          <Loader2 size={28} className="spin" />
+          <span>Đang tải nhạc…</span>
+        </div>
+      ) : error && sections.length === 0 ? (
+        <div className="center-state">
+          <p>{error}</p>
+          <button type="button" className="pill-btn primary" onClick={() => load()}>
+            Thử lại
+          </button>
+        </div>
+      ) : (
+        sections.map((sec) => {
+          const songItems = sec.items.filter((i) => i.kind === 'song').map((i) => i.song);
+          const cardItems = sec.items.filter((i) => i.kind === 'card').map((i) => i.card);
+
+          return (
+            <section key={sec.title} className="home-section">
+              <h2 className="section-title">{sec.title}</h2>
+              {songItems.length > 0 && (
+                <div className="quick-picks-grid">
+                  {songItems.slice(0, 16).map((song) => (
+                    <div key={song.id} className="quick-pick-cell">
+                      <SongRow song={song} queue={songItems} onOpenMenu={onOpenMenu} />
+                    </div>
+                  ))}
+                </div>
+              )}
+              {cardItems.length > 0 && (
+                <div className="cards-row">
+                  {cardItems.map((card) => (
+                    <div key={card.id} className="media-card" onClick={() => onOpenBrowse(card.id)}>
+                      <ArtworkThumb
+                        src={card.thumbnail}
+                        alt={card.title}
+                        size={144}
+                        rounded={card.type === 'artist' ? '999px' : '14px'}
+                      />
+                      <div className="card-title">{card.title}</div>
+                      <div className="card-sub">{card.subtitle}</div>
+                    </div>
+                  ))}
+                </div>
+              )}
+            </section>
+          );
+        })
+      )}
+    </div>
+  );
+};

@@ -1,0 +1,10 @@
+Haruna Music
+================================
+
+Built as a web port of Mochy Music (https://github.com/realidkroo/mochy-music)
+originally created by realidkroo and licensed under GNU General Public License v3.0 (GPL-3.0).
+
+Mochy Music itself builds upon ViviMusic and Metrolist, and integrates open-source
+music metadata and lyrics providers including InnerTube and LrcLib.
+
+This software is free and open-source under GPL-3.0.

@@ -1,5 +1,5 @@
 import type { IncomingMessage, ServerResponse } from 'node:http';
-import { handleMusicApi } from '../server/music-api';
+import { handleMusicApi } from '../server/music-api.js';
 
 export default async (req: IncomingMessage, res: ServerResponse) => {
   const url = new URL(req.url || '/', 'http://localhost');

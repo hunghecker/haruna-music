@@ -162,9 +162,9 @@ export const SettingsScreen: React.FC<{ onBack: () => void }> = ({ onBack }) => 
           <MochyMascotIcon filled size={32} />
           <div>
             <h2 className="settings-group-title" style={{ marginBottom: 2 }}>
-              Haruna
+              Haruna Music
             </h2>
-            <div className="song-sub">Ported for qhung.id.vn • Free & Open Source (GPL-3.0)</div>
+            <div className="song-sub">Mã nguồn mở · GPL-3.0</div>
           </div>
         </div>
         <p className="about-text">
@@ -172,6 +172,15 @@ export const SettingsScreen: React.FC<{ onBack: () => void }> = ({ onBack }) => 
           keeping its dark glass aesthetic and music-first experience. Built on top of the work of
           Mochy Music, ViviMusic, Metrolist, InnerTube, and LrcLib.
         </p>
+        <a
+          href="https://github.com/hunghecker/haruna-music"
+          target="_blank"
+          rel="noopener noreferrer"
+          className="pill-btn"
+          style={{ width: 'fit-content' }}
+        >
+          <ExternalLink size={15} /> Mã nguồn Haruna Music
+        </a>
         <a
           href="https://github.com/realidkroo/mochy-music"
           target="_blank"

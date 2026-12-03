@@ -1,6 +1,6 @@
 import React, { useRef, useState } from 'react';
 import { ChevronLeft, CheckCircle2, Download, ExternalLink, Server, Upload } from 'lucide-react';
-import { MochyMascotIcon } from '../components/MochyIcons';
+import { HarunaLogo } from '../components/MochyIcons';
 import { usePlayer } from '../context/PlayerContext';
 import { exportLibraryBackup, importLibraryBackup } from '../services/storage';
 import type { GlassBlurLevel } from '../types/music';
@@ -159,7 +159,7 @@ export const SettingsScreen: React.FC<{ onBack: () => void }> = ({ onBack }) => 
 
       <section className="settings-card glass-surface about-card">
         <div className="brand-row">
-          <MochyMascotIcon filled size={32} />
+          <HarunaLogo size={32} />
           <div>
             <h2 className="settings-group-title" style={{ marginBottom: 2 }}>
               Haruna Music

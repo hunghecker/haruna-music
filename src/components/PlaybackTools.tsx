@@ -4,6 +4,7 @@ import { usePlayer } from '../context/PlayerContext';
 
 const rates = [0.5, 0.75, 1, 1.25, 1.5, 1.75, 2];
 const timerOptions = [15, 30, 45, 60, 90];
+const crossfadeOptions = [0, 3, 5, 8, 12];
 
 export function PlaybackTools({ onClose }: { onClose: () => void }) {
   const { settings, sleepTimer, updateSettings, setSleepTimer } = usePlayer();
@@ -54,6 +55,18 @@ export function PlaybackTools({ onClose }: { onClose: () => void }) {
           />
           Giữ nguyên cao độ khi đổi tốc độ
         </label>
+      </fieldset>
+
+      <fieldset>
+        <legend>Trộn âm khi chuyển bài</legend>
+        <div className="playback-tools-options">
+          {crossfadeOptions.map(seconds => (
+            <button key={seconds} type="button" className={`chip-btn${settings.crossfadeSeconds === seconds ? ' active' : ''}`}
+              aria-pressed={settings.crossfadeSeconds === seconds} onClick={() => updateSettings({ crossfadeSeconds: seconds })}>
+              {seconds === 0 ? 'Tắt' : `${seconds} giây`}
+            </button>
+          ))}
+        </div>
       </fieldset>
 
       <fieldset>

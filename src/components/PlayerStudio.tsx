@@ -2,8 +2,11 @@ import { useEffect, useRef, useState, type CSSProperties, type ReactNode } from 
 import { ChevronLeft, ChevronRight } from 'lucide-react';
 import type { PlayerStyle } from '../types/music';
 
-const styles: PlayerStyle[] = ['flagship', 'turntable', 'classic', 'ipod', 'poster'];
-const names = { flagship: 'Flagship', turntable: 'Turntable', classic: 'Classic', ipod: 'iPod', poster: 'Poster' };
+const names: Record<PlayerStyle, string> = {
+  flagship: 'Flagship', turntable: 'Turntable', video: 'Full video', ipod: 'iPod', poster: 'Poster',
+  timeline: 'Timeline', lyrics: 'Lyrics stage', bedside: 'Big clock', bedsideTiles: 'Bedside', classic: 'Classic',
+};
+const styles = Object.keys(names) as PlayerStyle[];
 
 interface Props {
   initial: PlayerStyle;

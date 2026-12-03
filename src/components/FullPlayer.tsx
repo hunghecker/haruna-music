@@ -24,13 +24,18 @@ import {
   Volume2,
 } from 'lucide-react';
 import { EQ_FREQUENCIES, EQ_PRESETS, usePlayer } from '../context/PlayerContext';
-import { fetchLyrics } from '../services/innertube';
+import { fetchLyrics, parseLrc } from '../services/innertube';
+import { fetchKaraokeLyrics } from '../services/karaoke';
+import { fetchVideoAlignedLyrics } from '../services/videoLyrics';
 import { getLyricOffset, saveLyricOffset } from '../services/storage';
 import type { LyricLine, LyricsResult, PlayerStyle } from '../types/music';
 import { ArtworkThumb } from './MochyIcons';
 import { PlaybackTools } from './PlaybackTools';
 import { PlayerStudio } from './PlayerStudio';
 import { PlayerQueue } from './PlayerQueue';
+import { SongCarousel, useSongCarousel, useSongSwipe } from './SongCarousel';
+import { ExtraPlayerStyle } from './MorePlayerStyles';
+import { PosterSeek } from './PosterSeek';
 
 function formatTime(sec: number): string {
   if (!Number.isFinite(sec) || sec < 0) return '0:00';
@@ -40,10 +45,12 @@ function formatTime(sec: number): string {
 }
 
 type PlayerTab = 'player' | 'lyrics' | 'queue';
+const extraStyles = new Set<PlayerStyle>(['video', 'timeline', 'lyrics', 'bedside', 'bedsideTiles']);
 
 function TimedWords({ line, time, offset }: { line: LyricLine; time: number; offset: number }) {
   const { isPlaying, getPlaybackTime } = usePlayer();
   const container = useRef<HTMLSpanElement>(null);
+  const pausedTime = isPlaying ? undefined : time;
   useEffect(() => {
     const spans = container.current?.querySelectorAll<HTMLElement>('.timed-word');
     if (!spans || !line.words) return;
@@ -53,13 +60,15 @@ function TimedWords({ line, time, offset }: { line: LyricLine; time: number; off
       const position = getPlaybackTime() - offset / 1000;
       words.forEach((word, i) => {
         const progress = Math.max(0, Math.min(1, (position - word.start) / (word.end - word.start)));
-        spans![i].style.setProperty('--lyric-progress', progress * 100 + '%');
+        const element = spans![i];
+        element.style.setProperty('--lyric-progress', progress * 100 + '%');
+        element.toggleAttribute('data-singing', position >= word.start && position < word.end);
       });
       if (isPlaying) frame = requestAnimationFrame(paint);
     }
     paint();
     return () => cancelAnimationFrame(frame);
-  }, [line, offset, isPlaying, getPlaybackTime, time]);
+  }, [line, offset, isPlaying, getPlaybackTime, pausedTime]);
   let cursor = 0;
   return <span ref={container}>{line.words?.map(word => {
     const gap = line.text.slice(cursor, word.from);
@@ -72,10 +81,15 @@ export const FullPlayer: React.FC = () => {
   const {
     currentSong,
     queue,
+    queueIndex,
+    playAtIndex,
     isPlaying,
     isLoading,
     streamError,
+    embeddedPlayback,
+    openYouTubeVideo,
     currentTime,
+    getPlaybackTime,
     duration,
     volume,
     repeatMode,
@@ -103,38 +117,84 @@ export const FullPlayer: React.FC = () => {
   const [showTools, setShowTools] = useState(false);
   const [readingSong, setReadingSong] = useState<string>();
   const [lyricsEntry, setLyricsEntry] = useState<{ song: typeof currentSong; result: LyricsResult } | null>(null);
+  const [karaokeEntry, setKaraokeEntry] = useState<{ song: typeof currentSong; result: LyricsResult } | null>(null);
+  const [videoLyricsEntry, setVideoLyricsEntry] = useState<{ song: typeof currentSong; result: LyricsResult } | null>(null);
+  const [aligningVideoId, setAligningVideoId] = useState<string>();
+  const [activeLyricIdx, setActiveLyricIdx] = useState(-1);
   const [offsetEntry, setOffsetEntry] = useState<{ songId: string; milliseconds: number } | null>(null);
   const activeLyricRef = useRef<HTMLButtonElement | null>(null);
   const songId = currentSong?.id;
+  const swipe = useSongSwipe(queue[queueIndex - 1], queue[queueIndex + 1], direction => playAtIndex(queueIndex + direction));
+  const carousel = useSongCarousel(currentSong, queueIndex, swipe.released);
   const storedOffset = useMemo(() => songId ? getLyricOffset(songId) : 0, [songId]);
   const offset = offsetEntry && offsetEntry.songId === songId ? offsetEntry.milliseconds : storedOffset;
-  const lyrics = lyricsEntry?.song === currentSong ? lyricsEntry.result : null;
+  const karaoke = karaokeEntry?.song === currentSong ? karaokeEntry.result : null;
+  const videoLyrics = karaoke?.source !== 'unison' && videoLyricsEntry?.song === currentSong ? videoLyricsEntry.result : null;
+  const lyrics = videoLyrics ?? karaoke ?? (lyricsEntry?.song === currentSong ? lyricsEntry.result : null);
   const recordingDuration = Math.round(duration || currentSong?.duration || 0);
 
   useEffect(() => {
     if (!currentSong) return;
-    let cancelled = false;
-    fetchLyrics({ ...currentSong, duration: recordingDuration })
+    const controller = new AbortController();
+    const track = { ...currentSong, duration: recordingDuration };
+    fetchLyrics(track, controller.signal)
       .then((res) => {
-        if (!cancelled) setLyricsEntry({ song: currentSong, result: res });
+        if (!controller.signal.aborted) setLyricsEntry({ song: currentSong, result: res });
       })
       .catch(() => {
-        if (!cancelled) setLyricsEntry({ song: currentSong, result: { source: 'none', synced: [], plain: '' } });
+        if (!controller.signal.aborted) setLyricsEntry({ song: currentSong, result: { source: 'none', synced: [], plain: '' } });
       });
-    return () => {
-      cancelled = true;
-    };
+    return () => controller.abort();
   }, [currentSong, recordingDuration]);
 
-  const activeLyricIdx = useMemo(() => {
-    if (!lyrics?.synced.length) return -1;
-    let idx = -1;
-    for (let i = 0; i < lyrics.synced.length; i++) {
-      if (currentTime >= lyrics.synced[i].time + offset / 1000) idx = i;
-      else break;
-    }
-    return idx;
-  }, [lyrics, currentTime, offset]);
+  useEffect(() => {
+    if (!isPlayerOpen || !currentSong) return;
+    const controller = new AbortController();
+    const track = { ...currentSong, duration: recordingDuration };
+    void fetchKaraokeLyrics(track, controller.signal, parseLrc).then(result => {
+      if (!controller.signal.aborted) setKaraokeEntry(result ? { song: currentSong, result } : null);
+    }).catch(() => {});
+    return () => controller.abort();
+  }, [isPlayerOpen, currentSong, recordingDuration]);
+
+  const exactKaraoke = karaoke?.source === 'unison';
+  const hasEmbeddedVideo = Boolean(embeddedPlayback);
+  useEffect(() => {
+    if (!isPlayerOpen || !currentSong || currentSong.isLocal || hasEmbeddedVideo || exactKaraoke
+      || !recordingDuration || (currentSong.isMusicVideo !== true && (currentSong.album || currentSong.isMusicVideo === false))) return;
+    const controller = new AbortController();
+    const signal = AbortSignal.any([controller.signal, AbortSignal.timeout(25_000)]);
+    setAligningVideoId(currentSong.id);
+    void fetchVideoAlignedLyrics({ ...currentSong, duration: recordingDuration }, signal).then(result => {
+      if (!signal.aborted && result) setVideoLyricsEntry({ song: currentSong, result });
+    }).catch(() => {}).finally(() => {
+      if (!controller.signal.aborted) setAligningVideoId(undefined);
+    });
+    return () => { controller.abort(); setAligningVideoId(undefined); };
+  }, [isPlayerOpen, currentSong, recordingDuration, hasEmbeddedVideo, exactKaraoke]);
+
+  useEffect(() => {
+    const lines = lyrics?.synced;
+    if (!isPlayerOpen || !lines?.length) { setActiveLyricIdx(-1); return; }
+    let frame = 0;
+    let previous = -2;
+    const sync = () => {
+      const position = getPlaybackTime() - offset / 1000;
+      let left = 0, right = lines.length;
+      while (left < right) {
+        const middle = (left + right) >> 1;
+        if (lines[middle].time <= position) left = middle + 1;
+        else right = middle;
+      }
+      if (left - 1 !== previous) {
+        previous = left - 1;
+        setActiveLyricIdx(previous);
+      }
+      if (isPlaying) frame = requestAnimationFrame(sync);
+    };
+    sync();
+    return () => cancelAnimationFrame(frame);
+  }, [lyrics, isPlayerOpen, getPlaybackTime, offset, isPlaying, currentTime]);
 
   const followsLyrics = !readingSong || readingSong !== songId;
 
@@ -194,8 +254,22 @@ export const FullPlayer: React.FC = () => {
       {currentLine.text}
     </span>
   );
+  const lyricSource = lyrics?.source === 'youlyplus' ? 'YouLyPlus' : lyrics?.source === 'unison' ? 'Unison' : 'LRCLIB';
+  const lastWordEnd = currentLine?.words?.at(-1)?.end;
+  const posterWaiting = nextLine && (!currentLine?.text ||
+    (lastWordEnd !== undefined && nextLine.time - lastWordEnd > 2.2 && lyricTime > lastWordEnd + 0.55));
 
-  const renderStyle = (style: PlayerStyle) => <>
+  const renderStyle = (style: PlayerStyle, preview = false) => <>
+        {extraStyles.has(style) && (
+          <>
+            <ExtraPlayerStyle style={style} track={currentSong} playing={isPlaying} liked={liked} time={currentTime}
+              duration={duration} progress={progressPct} lyric={preview ? currentLine?.text : liveLyric}
+              upNext={nextLine?.text} preview={preview} videoActive={!preview && Boolean(embeddedPlayback)}
+              openVideo={openYouTubeVideo} onPlay={togglePlay} onPrev={prevTrack} onNext={nextTrack}
+              onLike={() => toggleLike(currentSong)} onSeek={seekTo} onLyrics={() => setTab('lyrics')} formatTime={formatTime} />
+            {!preview && playbackError}
+          </>
+        )}
         {style === 'ipod' && (
           <div className="fp-main fp-ipod-shell">
             <div className="ipod-screen">
@@ -203,14 +277,16 @@ export const FullPlayer: React.FC = () => {
                 <span>Đang phát</span>
                 <span>{isPlaying ? '▶' : '❚❚'} <span className="ipod-battery" aria-hidden="true" /></span>
               </div>
+              <SongCarousel song={currentSong} transition={carousel} drag={swipe.drag} neighbor={swipe.neighbor} renderSong={song => (
               <div className="ipod-nowplaying">
-                <ArtworkThumb src={currentSong.thumbnail} alt={currentSong.title} size={88} rounded="6px" />
+                <ArtworkThumb src={song.thumbnail} alt={song.title} size={88} rounded="6px" />
                 <div className="ipod-meta">
-                  <div className="ipod-title">{currentSong.title}</div>
-                  <div className="ipod-artist">{currentSong.artist}</div>
-                  <div className="ipod-album">{currentSong.album || 'Haruna'}</div>
+                  <div className="ipod-title">{song.title}</div>
+                  <div className="ipod-artist">{song.artist}</div>
+                  <div className="ipod-album">{song.album || 'Haruna'}</div>
                 </div>
               </div>
+              )} />
               <div className="ipod-progress-wrap">
                 <span>{formatTime(currentTime)}</span>
                 <input type="range" className="ipod-bar" aria-label="Vị trí phát" min={0} max={duration || 1}
@@ -245,10 +321,12 @@ export const FullPlayer: React.FC = () => {
             <div className="turntable-stage">
               <div className={`vinyl-disc ${isPlaying ? 'spinning' : ''}`}>
                 <div className="vinyl-grooves" />
-                <ArtworkThumb src={currentSong.thumbnail} alt={currentSong.title} size={132} rounded="999px" className="vinyl-label" />
+                <SongCarousel song={currentSong} className="vinyl-label" transition={carousel} drag={swipe.drag} neighbor={swipe.neighbor}
+                  renderSong={song => <ArtworkThumb highResolution src={song.thumbnail} alt={song.title} size={132} rounded="999px" />} />
                 <div className="vinyl-spindle" />
               </div>
-              <div className={`tonearm ${isPlaying ? 'engaged' : ''}`} />
+              <div className={`tonearm ${isPlaying || currentTime > 0 ? 'engaged' : ''}`}
+                style={{ '--arm-angle': `${18 + progressPct * 0.19}deg` } as React.CSSProperties} />
               <div className="vertical-controls">
                 <button type="button" className={`vc-btn ${liked ? 'liked' : ''}`} onClick={() => toggleLike(currentSong)}>
                   <Heart size={18} fill={liked ? 'currentColor' : 'none'} />
@@ -261,10 +339,8 @@ export const FullPlayer: React.FC = () => {
               </div>
             </div>
             <div className="fp-song-row">
-              <div className="fp-song-text">
-                <h2 className="fp-title">{currentSong.title}</h2>
-                <p className="fp-artist">{currentSong.artist}</p>
-              </div>
+              <SongCarousel song={currentSong} className="fp-song-text song-carousel-text" transition={carousel} drag={swipe.drag} neighbor={swipe.neighbor}
+                renderSong={song => <><h2 className="fp-title">{song.title}</h2><p className="fp-artist">{song.artist}</p></>} />
               <span className="format-badge">{currentSong.isLocal ? 'Tệp trên máy' : 'Trực tuyến'}</span>
             </div>
             {liveLyric && (
@@ -294,13 +370,22 @@ export const FullPlayer: React.FC = () => {
 
         {style === 'poster' && (
           <div className="fp-main fp-poster-wrap">
-            <div className="poster-art-card">
-              <ArtworkThumb src={currentSong.thumbnail} alt={currentSong.title} size={320} rounded="24px" className="poster-art-img" />
-              <div className="poster-fade" />
+            <div className="poster-cover-frame">
+              <div className="poster-art-card">
+                <SongCarousel song={currentSong} className="poster-art-img" transition={carousel} drag={swipe.drag} neighbor={swipe.neighbor}
+                  renderSong={song => <ArtworkThumb highResolution src={song.thumbnail} alt={song.title} size={320} rounded="24px" />} />
+                <div className="poster-fade" />
+              </div>
+              <PosterSeek time={currentTime} duration={duration} onSeek={seekTo} formatTime={formatTime} />
             </div>
             <div className="poster-body">
               <button type="button" className="poster-lyric-big" onClick={() => setTab('lyrics')}>
-                {liveLyric || currentSong.title}
+                <span className={`poster-expressive${(preview ? !currentLine?.text : !posterWaiting && !liveLyric) ? ' poster-title-fallback' : ''}`}
+                  key={`${currentSong.id}-${activeLyricIdx}`}>
+                  {preview ? currentLine?.text || currentSong.title : posterWaiting
+                    ? <span className="poster-lyric-wait" aria-label="Chờ lời bài hát"><i /><i /><i /></span>
+                    : liveLyric || currentSong.title}
+                </span>
               </button>
               <div className="vertical-controls">
                 <button type="button" className={`vc-btn ${liked ? 'liked' : ''}`} onClick={() => toggleLike(currentSong)}>
@@ -313,10 +398,8 @@ export const FullPlayer: React.FC = () => {
                 <button type="button" className="vc-btn" onClick={nextTrack}><FastForward size={21} fill="currentColor" /></button>
               </div>
             </div>
-            <div className="poster-meta">
-              <div className="fp-artist">{currentSong.artist}</div>
-              <div className="fp-title" style={{ fontSize: 15 }}>{currentSong.title}</div>
-            </div>
+            <SongCarousel song={currentSong} className="poster-meta song-carousel-text" transition={carousel} drag={swipe.drag} neighbor={swipe.neighbor}
+              renderSong={song => <><p className="fp-artist">{song.artist}</p><h2 className="fp-title">{song.title}</h2></>} />
             {playbackError}
           </div>
         )}
@@ -324,14 +407,13 @@ export const FullPlayer: React.FC = () => {
         {(style === 'classic' || style === 'flagship' || !style) && (
           <div className={`fp-main ${style === 'flagship' ? 'fp-flagship' : ''}`}>
             <div className={`fp-art-wrap ${isPlaying ? 'playing' : 'paused'}`}>
-              <ArtworkThumb src={currentSong.thumbnail} alt={currentSong.title} size={300} rounded="20px" className="fp-art" />
+              <SongCarousel song={currentSong} className="fp-art" transition={carousel} drag={swipe.drag} neighbor={swipe.neighbor}
+                renderSong={song => <ArtworkThumb highResolution src={song.thumbnail} alt={song.title} size={300} rounded="20px" />} />
             </div>
 
             <div className="fp-song-row">
-              <div className="fp-song-text">
-                <h2 className="fp-title">{currentSong.title}</h2>
-                <p className="fp-artist">{currentSong.artist}</p>
-              </div>
+              <SongCarousel song={currentSong} className="fp-song-text song-carousel-text" transition={carousel} drag={swipe.drag} neighbor={swipe.neighbor}
+                renderSong={song => <><h2 className="fp-title">{song.title}</h2><p className="fp-artist">{song.artist}</p></>} />
               <button
                 type="button"
                 className={`icon-btn like-btn ${liked ? 'liked' : ''}`}
@@ -427,7 +509,7 @@ export const FullPlayer: React.FC = () => {
 
   </>;
   if (showStylePicker) return (
-    <PlayerStudio initial={settings.playerStyle} accent={accentColor} renderStyle={renderStyle}
+    <PlayerStudio initial={settings.playerStyle} accent={accentColor} renderStyle={style => renderStyle(style, true)}
       tone={settings.playerTone ?? 100} onClose={() => setShowStylePicker(false)}
       onApply={(playerStyle, playerTone) => {
         updateSettings({ playerStyle, playerTone });
@@ -438,10 +520,12 @@ export const FullPlayer: React.FC = () => {
 
   return (
     <div
-      className={`full-player${flagship ? ' full-player-flagship' : ''}`}
+      className={`full-player fp-mode-${settings.playerStyle}${flagship ? ' full-player-flagship' : ''}`}
       style={{ '--player-accent': accentColor, '--cover-tone': (settings.playerTone ?? 100) / 100 } as React.CSSProperties}
     >
-      <div className="fp-inner">
+      <div className={`fp-inner${tab === 'player' ? ' song-swipe-area' : ''}`}
+        {...(tab === 'player' ? swipe.handlers : {})}
+        onDragStart={event => { if (tab === 'player' && (event.target as HTMLElement).closest('.song-carousel')) event.preventDefault(); }}>
         <div className="fp-topbar">
           <button type="button" className="icon-btn" onClick={() => setPlayerOpen(false)} aria-label="Minimize player">
             <ChevronDown size={24} />
@@ -546,6 +630,7 @@ export const FullPlayer: React.FC = () => {
 
         {tab === 'lyrics' && (
           <div className="fp-lyrics">
+            {aligningVideoId === currentSong.id && <p className="lyrics-footer" role="status">Đang căn lời theo âm thanh MV…</p>}
             {!lyrics ? (
               <div className="center-state">
                 <Loader2 size={26} className="spin" />
@@ -596,7 +681,9 @@ export const FullPlayer: React.FC = () => {
                     </button>
                   );
                 })}
-                  <div className="lyrics-footer">Lời bài hát từ LRCLIB</div>
+                  <div className="lyrics-footer">
+                    Lời bài hát từ {lyricSource}{videoLyrics && ' · Đã căn theo âm thanh MV'}
+                  </div>
                 </div>
               </>
             ) : lyrics?.plain ? (

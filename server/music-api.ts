@@ -297,6 +297,35 @@ export async function handleMusicApi(req: IncomingMessage, res: ServerResponse, 
     const duration = urlObj.searchParams.get('duration') || '';
 
     res.setHeader('Content-Type', 'application/json; charset=utf-8');
+    if (urlObj.searchParams.get('timing') === 'words') {
+      const id = urlObj.searchParams.get('id') || '';
+      if (!/^[\w-]{11}$/.test(id) || !title || !artist) {
+        res.statusCode = 400;
+        res.end(JSON.stringify({ results: [] }));
+        return;
+      }
+      const query = new URLSearchParams({ title, artist, id, duration });
+      if (album) query.set('album', album);
+      const endpoints = [
+        ['unison', `https://unison.betterlyrics.org/lyrics?v=${id}`],
+        ['youlyplus', `https://lyricsplus.prjktla.my.id/v2/lyrics/get?${query}`],
+        ['youlyplus', `https://lyricsplus.binimum.org/v2/lyrics/get?${query}`],
+      ];
+      const results = await Promise.allSettled(endpoints.map(async ([source, url]) => {
+        const request = await fetch(url, { redirect: 'error', signal: AbortSignal.timeout(5000),
+          headers: { Accept: 'application/json', 'User-Agent': 'HarunaMusic (+https://github.com/hunghecker/haruna-music)' } });
+        if (!request.ok) return null;
+        const payload = await request.json();
+        if (source === 'unison') {
+          const data = payload?.data;
+          return payload.success && data?.lyrics && (!data.videoId || data.videoId === id)
+            ? { source, text: data.lyrics, format: data.format, videoId: id } : null;
+        }
+        return { source, lines: payload.lyrics, text: payload.syncedLyrics, duration: payload.duration };
+      }));
+      res.end(JSON.stringify({ results: results.flatMap(result => result.status === 'fulfilled' && result.value ? [result.value] : []) }));
+      return;
+    }
     let plainResult;
     try {
       const params = new URLSearchParams({ track_name: title, artist_name: artist });

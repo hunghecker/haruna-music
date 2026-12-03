@@ -37,6 +37,7 @@ interface PlayerContextValue {
   isLoading: boolean;
   streamError: string | null;
   embeddedPlayback: React.ReactNode;
+  openYouTubeVideo: () => void;
   currentTime: number;
   getPlaybackTime: () => number;
   duration: number;
@@ -78,6 +79,17 @@ interface PlayerContextValue {
 }
 
 const PlayerContext = createContext<PlayerContextValue | null>(null);
+
+type CrossfadeDeck = {
+  audio: HTMLAudioElement;
+  song: Song;
+  index: number;
+  blobUrl?: string;
+  starting: boolean;
+  playing: boolean;
+  startAt: number;
+  progress: number;
+};
 
 async function extractDominantColor(url: string): Promise<string> {
   if (!url) return '#3a3a4a';
@@ -125,6 +137,11 @@ async function extractDominantColor(url: string): Promise<string> {
 
 export const PlayerProvider: React.FC<{ children: React.ReactNode }> = ({ children }) => {
   const audioRef = useRef<HTMLAudioElement | null>(null);
+  const decks = useRef<HTMLAudioElement[]>([]);
+  const crossfade = useRef<CrossfadeDeck | null>(null);
+  const promoted = useRef<CrossfadeDeck | null>(null);
+  const mixGains = useRef(new Map<HTMLAudioElement, GainNode>());
+  const volumeRef = useRef(0.9);
   const embeddedPlayer = useRef<YouTubePlayer | null>(null);
   const getPlaybackTime = useCallback(() => embeddedPlayer.current?.getCurrentTime() ?? audioRef.current?.currentTime ?? 0, []);
   const audioCtxRef = useRef<AudioContext | null>(null);
@@ -164,107 +181,146 @@ export const PlayerProvider: React.FC<{ children: React.ReactNode }> = ({ childr
 
   const currentSong = queueIndex >= 0 && queueIndex < queue.length ? queue[queueIndex] : null;
 
+  const setDeckLevel = useCallback((audio: HTMLAudioElement, level: number) => {
+    const gain = mixGains.current.get(audio);
+    const amount = volumeRef.current * level;
+    if (gain) gain.gain.setTargetAtTime(amount, gain.context.currentTime, 0.012);
+    else audio.volume = amount;
+  }, []);
+
+  const cancelCrossfade = useCallback(() => {
+    const next = crossfade.current;
+    if (!next) return;
+    crossfade.current = null;
+    next.audio.pause();
+    next.audio.removeAttribute('src');
+    next.audio.load();
+    if (next.blobUrl) URL.revokeObjectURL(next.blobUrl);
+    if (audioRef.current) setDeckLevel(audioRef.current, 1);
+  }, [setDeckLevel]);
+
   // Initialize audio element once
   useEffect(() => {
-    const audio = new Audio();
-    audio.crossOrigin = 'anonymous';
-    audio.preload = 'auto';
-    audio.volume = volume;
-    audioRef.current = audio;
+    const inactive = new Audio();
+    const active = new Audio();
+    const elements = [active, inactive];
+    decks.current = elements;
+    audioRef.current = active;
 
-    const onTime = () => {
-      if (streamRetryRef.current.resumeAt !== null) return;
-      lastPlaybackTime.current = audio.currentTime || 0;
-      setCurrentTime(lastPlaybackTime.current);
-    };
-    const onMeta = () => {
-      if (Number.isFinite(audio.duration)) setDuration(audio.duration);
-    };
-    const onLoadedMetadata = () => {
-      onMeta();
-      const { resumeAt } = streamRetryRef.current;
-      if (resumeAt === null) return;
-      const position = Number.isFinite(audio.duration) ? Math.min(resumeAt, audio.duration) : resumeAt;
-      audio.currentTime = position;
-      lastPlaybackTime.current = position;
-      setCurrentTime(position);
-      streamRetryRef.current.resumeAt = null;
-    };
-    const onPlay = () => {
-      setIsPlaying(true);
-      setIsLoading(false);
-      setStreamError(null);
-    };
-    const onPause = () => setIsPlaying(false);
-    const onWaiting = () => setIsLoading(true);
-    const onCanPlay = () => setIsLoading(false);
-    const onError = () => {
-      if (!audio.hasAttribute('src')) return;
-      const isOnline = audio.getAttribute('src')?.startsWith('/api/stream.php?');
-      if (isOnline && !blockAutoplayRef.current && !streamRetryRef.current.attempted) {
-        reloadStream();
-        return;
-      }
-      const id = isOnline ? new URL(audio.src).searchParams.get('id') : null;
-      if (import.meta.env?.MODE === 'vercel' && id && /^[\w-]{11}$/.test(id)) {
-        const start = streamRetryRef.current.resumeAt ?? lastPlaybackTime.current;
+    const addListeners = (audio: HTMLAudioElement) => {
+      audio.crossOrigin = 'anonymous';
+      audio.preload = 'auto';
+      audio.volume = volumeRef.current;
+      const onlyActive = (callback: () => void) => () => { if (audioRef.current === audio) callback(); };
+      const onTime = onlyActive(() => {
+        if (streamRetryRef.current.resumeAt !== null) return;
+        lastPlaybackTime.current = audio.currentTime || 0;
+        setCurrentTime(lastPlaybackTime.current);
+      });
+      const onMeta = onlyActive(() => {
+        if (Number.isFinite(audio.duration)) setDuration(audio.duration);
+      });
+      const onLoadedMetadata = onlyActive(() => {
+        onMeta();
+        const { resumeAt } = streamRetryRef.current;
+        if (resumeAt === null) return;
+        const position = Number.isFinite(audio.duration) ? Math.min(resumeAt, audio.duration) : resumeAt;
+        audio.currentTime = position;
+        lastPlaybackTime.current = position;
+        setCurrentTime(position);
+        streamRetryRef.current.resumeAt = null;
+      });
+      const onPlay = onlyActive(() => {
+        setIsPlaying(true);
+        setIsLoading(false);
+        setStreamError(null);
+      });
+      const onPause = onlyActive(() => {
+        if (!audio.ended) cancelCrossfade();
+        setIsPlaying(false);
+      });
+      const onWaiting = onlyActive(() => setIsLoading(true));
+      const onCanPlay = onlyActive(() => setIsLoading(false));
+      const onError = onlyActive(() => {
+        if (!audio.hasAttribute('src')) return;
+        cancelCrossfade();
+        const isOnline = audio.getAttribute('src')?.startsWith('/api/stream.php?');
+        if (isOnline && !blockAutoplayRef.current && !streamRetryRef.current.attempted) {
+          reloadStream();
+          return;
+        }
+        const id = isOnline ? new URL(audio.src).searchParams.get('id') : null;
+        if (import.meta.env?.MODE === 'vercel' && id && /^[\w-]{11}$/.test(id)) {
+          const start = streamRetryRef.current.resumeAt ?? lastPlaybackTime.current;
+          audio.pause();
+          audio.removeAttribute('src');
+          audio.load();
+          streamRetryRef.current.resumeAt = null;
+          setIsPlaying(false);
+          setIsLoading(false);
+          setStreamError(null);
+          setEmbed({ id, start, autoplay: !blockAutoplayRef.current });
+          return;
+        }
+        streamRetryRef.current.resumeAt = null;
+        setIsLoading(false);
+        setIsPlaying(false);
+        setStreamError('Luồng âm thanh bị ngắt. Bấm Phát để thử lại từ vị trí đang nghe.');
+      });
+      const reloadStream = () => {
+        const src = new URL(audio.src);
+        src.searchParams.set('retry', String(Date.now()));
+        streamRetryRef.current = { attempted: true, resumeAt: audio.currentTime || lastPlaybackTime.current };
+        setStreamError(null);
+        setIsLoading(true);
+        setIsPlaying(false);
+        audio.setAttribute('src', src.pathname + src.search);
+        audio.play().catch(() => setIsLoading(false));
+      };
+
+      audio.addEventListener('timeupdate', onTime);
+      audio.addEventListener('loadedmetadata', onLoadedMetadata);
+      audio.addEventListener('durationchange', onMeta);
+      audio.addEventListener('play', onPlay);
+      audio.addEventListener('pause', onPause);
+      audio.addEventListener('waiting', onWaiting);
+      audio.addEventListener('canplay', onCanPlay);
+      audio.addEventListener('error', onError);
+
+      const remove = () => {
+        audio.removeEventListener('timeupdate', onTime);
+        audio.removeEventListener('loadedmetadata', onLoadedMetadata);
+        audio.removeEventListener('durationchange', onMeta);
+        audio.removeEventListener('play', onPlay);
+        audio.removeEventListener('pause', onPause);
+        audio.removeEventListener('waiting', onWaiting);
+        audio.removeEventListener('canplay', onCanPlay);
+        audio.removeEventListener('error', onError);
         audio.pause();
         audio.removeAttribute('src');
         audio.load();
-        streamRetryRef.current.resumeAt = null;
-        setIsPlaying(false);
-        setIsLoading(false);
-        setStreamError(null);
-        setEmbed({ id, start, autoplay: !blockAutoplayRef.current });
-        return;
-      }
-      streamRetryRef.current.resumeAt = null;
-      setIsLoading(false);
-      setIsPlaying(false);
-      setStreamError('Luồng âm thanh bị ngắt. Bấm Phát để thử lại từ vị trí đang nghe.');
+      };
+      return { remove, reloadStream };
     };
-    const reloadStream = () => {
-      const src = new URL(audio.src);
-      src.searchParams.set('retry', String(Date.now()));
-      streamRetryRef.current = { attempted: true, resumeAt: audio.currentTime || lastPlaybackTime.current };
-      setStreamError(null);
-      setIsLoading(true);
-      setIsPlaying(false);
-      audio.setAttribute('src', src.pathname + src.search);
-      audio.play().catch(() => setIsLoading(false));
+    const listeners = elements.map(addListeners);
+    retryPlaybackRef.current = () => {
+      const index = elements.findIndex(audio => audio === audioRef.current);
+      listeners[index]?.reloadStream();
     };
-    retryPlaybackRef.current = reloadStream;
-
-    audio.addEventListener('timeupdate', onTime);
-    audio.addEventListener('loadedmetadata', onLoadedMetadata);
-    audio.addEventListener('durationchange', onMeta);
-    audio.addEventListener('play', onPlay);
-    audio.addEventListener('pause', onPause);
-    audio.addEventListener('waiting', onWaiting);
-    audio.addEventListener('canplay', onCanPlay);
-    audio.addEventListener('error', onError);
 
     return () => {
-      audio.removeEventListener('timeupdate', onTime);
+      cancelCrossfade();
+      listeners.forEach(listener => listener.remove());
       retryPlaybackRef.current = null;
-      audio.removeEventListener('loadedmetadata', onLoadedMetadata);
-      audio.removeEventListener('durationchange', onMeta);
-      audio.removeEventListener('play', onPlay);
-      audio.removeEventListener('pause', onPause);
-      audio.removeEventListener('waiting', onWaiting);
-      audio.removeEventListener('canplay', onCanPlay);
-      audio.removeEventListener('error', onError);
-      audio.pause();
-      audio.removeAttribute('src');
-      audio.load();
+      promoted.current = null;
+      mixGains.current.clear();
       if (localObjectUrlRef.current) URL.revokeObjectURL(localObjectUrlRef.current);
       localObjectUrlRef.current = null;
       if (audioCtxRef.current) void audioCtxRef.current.close().catch(() => {});
       audioCtxRef.current = null;
       filtersRef.current = [];
     };
-    // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, []);
+  }, [cancelCrossfade]);
 
   const ensureWebAudioEq = useCallback(() => {
     const audio = audioRef.current;
@@ -273,7 +329,6 @@ export const PlayerProvider: React.FC<{ children: React.ReactNode }> = ({ childr
     try {
       const Ctx = window.AudioContext || (window as unknown as { webkitAudioContext: typeof AudioContext }).webkitAudioContext;
       const ctx = new Ctx();
-      const source = ctx.createMediaElementSource(audio);
       const filters = EQ_FREQUENCIES.map((freq, idx) => {
         const f = ctx.createBiquadFilter();
         f.type = idx === 0 ? 'lowshelf' : idx === EQ_FREQUENCIES.length - 1 ? 'highshelf' : 'peaking';
@@ -283,7 +338,14 @@ export const PlayerProvider: React.FC<{ children: React.ReactNode }> = ({ childr
         return f;
       });
 
-      source.connect(filters[0]);
+      for (const element of decks.current) {
+        const source = ctx.createMediaElementSource(element);
+        const gain = ctx.createGain();
+        gain.gain.value = element.volume;
+        element.volume = 1;
+        source.connect(gain).connect(filters[0]);
+        mixGains.current.set(element, gain);
+      }
       for (let i = 0; i < filters.length - 1; i++) {
         filters[i].connect(filters[i + 1]);
       }
@@ -305,11 +367,11 @@ export const PlayerProvider: React.FC<{ children: React.ReactNode }> = ({ childr
   }, [settings]);
 
   useEffect(() => {
-    const audio = audioRef.current;
-    if (!audio) return;
-    audio.defaultPlaybackRate = settings.playbackRate;
-    audio.playbackRate = settings.playbackRate;
-    audio.preservesPitch = settings.preservePitch;
+    for (const audio of decks.current) {
+      audio.defaultPlaybackRate = settings.playbackRate;
+      audio.playbackRate = settings.playbackRate;
+      audio.preservesPitch = settings.preservePitch;
+    }
   }, [settings.playbackRate, settings.preservePitch]);
 
   const setSleepTimer = useCallback((minutes: number | 'track' | null) => {
@@ -324,12 +386,13 @@ export const PlayerProvider: React.FC<{ children: React.ReactNode }> = ({ childr
 
   const expireSleepTimer = useCallback(() => {
     blockAutoplayRef.current = true;
+    cancelCrossfade();
     embeddedPlayer.current?.pauseVideo();
     audioRef.current?.pause();
     setIsPlaying(false);
     setIsLoading(false);
     setSleepTimer(null);
-  }, [setSleepTimer]);
+  }, [cancelCrossfade, setSleepTimer]);
 
   useEffect(() => {
     if (sleepTimer?.mode !== 'time') return;
@@ -346,18 +409,25 @@ export const PlayerProvider: React.FC<{ children: React.ReactNode }> = ({ childr
 
   // Load currentSong into audio element
   useEffect(() => {
-    const audio = audioRef.current;
-    if (!audio) return;
+    const previousAudio = audioRef.current;
+    if (!previousAudio) return;
+    const handoff = promoted.current;
+    promoted.current = null;
+    const resumed = handoff && handoff.song === currentSong ? handoff : null;
+    const audio = resumed?.audio ?? previousAudio;
+    audioRef.current = audio;
+    cancelCrossfade();
     setEmbed(null);
-    if (audio.hasAttribute('src')) {
-      audio.pause();
-      audio.removeAttribute('src');
-      audio.load();
+    if (previousAudio.hasAttribute('src') && (!resumed || previousAudio !== audio)) {
+      previousAudio.pause();
+      previousAudio.removeAttribute('src');
+      previousAudio.load();
     }
     if (localObjectUrlRef.current) {
       URL.revokeObjectURL(localObjectUrlRef.current);
       localObjectUrlRef.current = null;
     }
+    if (resumed?.blobUrl) localObjectUrlRef.current = resumed.blobUrl;
     if (!currentSong) {
       setIsLoading(false);
       setIsPlaying(false);
@@ -372,12 +442,12 @@ export const PlayerProvider: React.FC<{ children: React.ReactNode }> = ({ childr
 
     let cancelled = false;
     setStreamError(null);
-    setIsLoading(true);
+    setIsLoading(!resumed);
     streamRetryRef.current = { attempted: false, resumeAt: null };
-    lastPlaybackTime.current = 0;
+    lastPlaybackTime.current = resumed ? audio.currentTime : 0;
     recapCountedPlay.current = false;
-    setCurrentTime(0);
-    setDuration(currentSong.duration || 0);
+    setCurrentTime(lastPlaybackTime.current);
+    setDuration(resumed && Number.isFinite(audio.duration) ? audio.duration : currentSong.duration || 0);
 
     extractDominantColor(currentSong.thumbnail).then((col) => {
       if (!cancelled) setAccentColor(col);
@@ -395,7 +465,10 @@ export const PlayerProvider: React.FC<{ children: React.ReactNode }> = ({ childr
       });
     }
 
-    (async () => {
+    if (resumed) {
+      setDeckLevel(audio, 1);
+      setIsPlaying(!audio.paused);
+    } else void (async () => {
       let src = '';
       if (currentSong.isLocal) {
         const blobUrl = await getLocalTrackBlobUrl(currentSong.id).catch(() => null);
@@ -417,6 +490,7 @@ export const PlayerProvider: React.FC<{ children: React.ReactNode }> = ({ childr
       }
 
       if (cancelled) return;
+      setDeckLevel(audio, 1);
       audio.src = src;
       const timer = sleepTimerRef.current;
       if (timer?.mode === 'time' && Date.now() >= timer.deadline) expireSleepTimer();
@@ -436,7 +510,7 @@ export const PlayerProvider: React.FC<{ children: React.ReactNode }> = ({ childr
     return () => {
       cancelled = true;
     };
-  }, [currentSong, ensureWebAudioEq, expireSleepTimer, setSleepTimer]);
+  }, [currentSong, cancelCrossfade, ensureWebAudioEq, expireSleepTimer, setDeckLevel, setSleepTimer]);
 
   const nextTrack = useCallback(() => {
     if (queue.length === 0) return;
@@ -455,6 +529,7 @@ export const PlayerProvider: React.FC<{ children: React.ReactNode }> = ({ childr
   }, [queue.length, queueIndex, repeatMode, shuffle]);
 
   const prevTrack = useCallback(() => {
+    cancelCrossfade();
     const audio = audioRef.current;
     blockAutoplayRef.current = false;
     if (getPlaybackTime() > 3) {
@@ -469,7 +544,91 @@ export const PlayerProvider: React.FC<{ children: React.ReactNode }> = ({ childr
     } else if (audio) {
       audio.currentTime = 0;
     }
-  }, [queue.length, queueIndex, repeatMode, getPlaybackTime]);
+  }, [queue.length, queueIndex, repeatMode, getPlaybackTime, cancelCrossfade]);
+
+  useEffect(() => {
+    const audio = audioRef.current;
+    const spare = decks.current.find(element => element !== audio);
+    const seconds = settings.crossfadeSeconds;
+    if (!audio || !spare || !currentSong || embed || !seconds || queue.length < 2
+      || repeatMode === 'one' || sleepTimer?.mode === 'track') return;
+    const sequential = queueIndex + 1 < queue.length ? queueIndex + 1 : repeatMode === 'all' ? 0 : -1;
+    const targetIndex = shuffle ? (queueIndex + 1 + Math.floor(Math.random() * (queue.length - 1))) % queue.length : sequential;
+    const target = queue[targetIndex];
+    if (!target || target.id === currentSong.id) return;
+
+    let frame = 0;
+    let attempted = false;
+    const update = () => {
+      if (audioRef.current !== audio || audio.seeking || !Number.isFinite(audio.duration) || audio.paused || audio.ended) return;
+      const remaining = (audio.duration - audio.currentTime) / audio.playbackRate;
+      const fadeLength = Math.min(seconds, audio.duration / audio.playbackRate / 2);
+      if (remaining > fadeLength + 10) {
+        attempted = false;
+        cancelCrossfade();
+        return;
+      }
+      if (!crossfade.current && !attempted && remaining > 0.35) {
+        attempted = true;
+        const next: CrossfadeDeck = { audio: spare, song: target, index: targetIndex,
+          starting: false, playing: false, startAt: 0, progress: 0 };
+        crossfade.current = next;
+        setDeckLevel(spare, 0);
+        if (target.isLocal) {
+          void getLocalTrackBlobUrl(target.id).then(url => {
+            if (!url) return;
+            if (crossfade.current !== next) URL.revokeObjectURL(url);
+            else {
+              next.blobUrl = url;
+              spare.src = url;
+            }
+          }).catch(() => {});
+        } else {
+          spare.src = getStreamUrl(target.id);
+        }
+      }
+      const next = crossfade.current;
+      if (!next) return;
+      if (next.playing) {
+        if (spare.paused || spare.readyState < 2) {
+          cancelCrossfade();
+          return;
+        }
+        next.progress = Math.min(1, Math.max(0, (audio.currentTime - next.startAt) / (audio.duration - next.startAt)));
+        const angle = next.progress * Math.PI / 2;
+        setDeckLevel(audio, Math.cos(angle));
+        setDeckLevel(spare, Math.sin(angle));
+        if (!frame) frame = requestAnimationFrame(() => { frame = 0; update(); });
+      } else if (!next.starting && remaining <= fadeLength && remaining > 0.35 && spare.readyState >= 3) {
+        next.starting = true;
+        void spare.play().then(() => {
+          if (crossfade.current !== next) return;
+          next.playing = true;
+          next.startAt = audio.currentTime;
+          update();
+        }).catch(() => { if (crossfade.current === next) cancelCrossfade(); });
+      }
+    };
+    const reset = () => {
+      attempted = false;
+      cancelCrossfade();
+    };
+    audio.addEventListener('timeupdate', update);
+    audio.addEventListener('seeking', reset);
+    audio.addEventListener('play', reset);
+    spare.addEventListener('error', cancelCrossfade);
+    spare.addEventListener('canplay', update);
+    return () => {
+      cancelAnimationFrame(frame);
+      audio.removeEventListener('timeupdate', update);
+      audio.removeEventListener('seeking', reset);
+      audio.removeEventListener('play', reset);
+      spare.removeEventListener('error', cancelCrossfade);
+      spare.removeEventListener('canplay', update);
+      cancelCrossfade();
+    };
+  }, [currentSong, queue, queueIndex, repeatMode, shuffle, settings.crossfadeSeconds,
+    sleepTimer?.mode, embed, setDeckLevel, cancelCrossfade]);
 
   // Track listening time while playing
   useEffect(() => {
@@ -501,7 +660,9 @@ export const PlayerProvider: React.FC<{ children: React.ReactNode }> = ({ childr
   useEffect(() => {
     const audio = audioRef.current;
     if (!audio) return;
-    const onEnded = () => {
+    const onEnded = (event: Event) => {
+      const audio = audioRef.current;
+      if (!audio || event.currentTarget !== audio) return;
       recapCountedPlay.current = false;
       const timer = sleepTimerRef.current;
       if (timer?.mode === 'track' || (timer?.mode === 'time' && Date.now() >= timer.deadline)) {
@@ -516,11 +677,20 @@ export const PlayerProvider: React.FC<{ children: React.ReactNode }> = ({ childr
           void audio.play().catch(() => setIsPlaying(false));
         }
       } else {
+        const next = crossfade.current;
+        if (next?.playing && !next.audio.paused && next.audio.currentTime > 0 && queue[next.index] === next.song) {
+          crossfade.current = null;
+          promoted.current = next;
+          setDeckLevel(next.audio, 1);
+          setQueue(previous => ({ ...previous, index: next.index }));
+          return;
+        }
         setIsPlaying(false);
         nextTrack();
       }
     };
-    audio.addEventListener('ended', onEnded);
+    const elements = decks.current;
+    elements.forEach(element => element.addEventListener('ended', onEnded));
 
     if ('mediaSession' in navigator) {
       navigator.mediaSession.setActionHandler('play', () => {
@@ -530,20 +700,20 @@ export const PlayerProvider: React.FC<{ children: React.ReactNode }> = ({ childr
           return;
         }
         if (audioCtxRef.current?.state === 'suspended') void audioCtxRef.current.resume().catch(() => {});
-        void audio.play().catch(() => {});
+        void audioRef.current?.play().catch(() => {});
       });
       navigator.mediaSession.setActionHandler('pause', () => {
         if (embeddedPlayer.current) embeddedPlayer.current.pauseVideo();
-        else audio.pause();
+        else audioRef.current?.pause();
       });
       navigator.mediaSession.setActionHandler('nexttrack', nextTrack);
       navigator.mediaSession.setActionHandler('previoustrack', prevTrack);
     }
 
     return () => {
-      audio.removeEventListener('ended', onEnded);
+      elements.forEach(element => element.removeEventListener('ended', onEnded));
     };
-  }, [nextTrack, prevTrack, queue.length, repeatMode, expireSleepTimer]);
+  }, [nextTrack, prevTrack, queue, repeatMode, expireSleepTimer, setDeckLevel]);
 
   const playSong = useCallback(
     (song: Song, newQueue?: Song[]) => {
@@ -625,6 +795,7 @@ export const PlayerProvider: React.FC<{ children: React.ReactNode }> = ({ childr
     if (!audio || !currentSong) return;
     if (!audio.hasAttribute('src') && !currentSong.isLocal) {
       blockAutoplayRef.current = false;
+      streamRetryRef.current = { attempted: false, resumeAt: lastPlaybackTime.current || null };
       audio.src = getStreamUrl(currentSong.id);
       void audio.play().catch(() => setIsLoading(false));
       return;
@@ -647,6 +818,7 @@ export const PlayerProvider: React.FC<{ children: React.ReactNode }> = ({ childr
   const seekTo = useCallback((time: number) => {
     const audio = audioRef.current;
     if (!audio || !Number.isFinite(time)) return;
+    cancelCrossfade();
     if (embeddedPlayer.current) {
       embeddedPlayer.current.seekTo(Math.max(0, time), true);
       setCurrentTime(Math.max(0, time));
@@ -657,14 +829,18 @@ export const PlayerProvider: React.FC<{ children: React.ReactNode }> = ({ childr
     if (streamRetryRef.current.resumeAt !== null) streamRetryRef.current.resumeAt = position;
     audio.currentTime = position;
     setCurrentTime(position);
-  }, []);
+  }, [cancelCrossfade]);
 
   const setVolume = useCallback((vol: number) => {
     const clamped = Math.max(0, Math.min(1, vol));
+    volumeRef.current = clamped;
     setVolumeState(clamped);
     embeddedPlayer.current?.setVolume(clamped * 100);
-    if (audioRef.current) audioRef.current.volume = clamped;
-  }, []);
+    const next = crossfade.current;
+    const angle = (next?.progress ?? 0) * Math.PI / 2;
+    if (audioRef.current) setDeckLevel(audioRef.current, Math.cos(angle));
+    if (next) setDeckLevel(next.audio, Math.sin(angle));
+  }, [setDeckLevel]);
 
   const toggleShuffle = useCallback(() => setShuffle((s) => !s), []);
   const cycleRepeat = useCallback(() => {
@@ -710,12 +886,13 @@ export const PlayerProvider: React.FC<{ children: React.ReactNode }> = ({ childr
 
   const clearQueue = useCallback(() => {
     radioRequestRef.current += 1;
+    cancelCrossfade();
     embeddedPlayer.current?.pauseVideo();
     audioRef.current?.pause();
     setQueue({ songs: [], index: -1 });
     setPlayerOpen(false);
     setSleepTimer(null);
-  }, [setSleepTimer]);
+  }, [setSleepTimer, cancelCrossfade]);
 
   const isLiked = useCallback((id: string) => likedSongs.some((s) => s.id === id), [likedSongs]);
 
@@ -784,7 +961,7 @@ export const PlayerProvider: React.FC<{ children: React.ReactNode }> = ({ childr
 
   const onEmbedReady = useCallback((player: YouTubePlayer | null) => {
     embeddedPlayer.current = player;
-    if (player) player.setVolume((audioRef.current?.volume ?? 0.9) * 100);
+    if (player) player.setVolume(volumeRef.current * 100);
   }, []);
   const onEmbedState = useCallback((state: number) => {
     setIsPlaying(state === 1);
@@ -797,7 +974,21 @@ export const PlayerProvider: React.FC<{ children: React.ReactNode }> = ({ childr
     setIsLoading(false);
     setStreamError('YouTube không phát được video này trong Haruna.');
   }, []);
+  const openYouTubeVideo = useCallback(() => {
+    const audio = audioRef.current;
+    if (!currentSong || currentSong.isLocal || !/^[\w-]{11}$/.test(currentSong.id) || !audio || embed) return;
+    const start = audio.currentTime || lastPlaybackTime.current;
+    blockAutoplayRef.current = false;
+    audio.pause();
+    audio.removeAttribute('src');
+    audio.load();
+    setStreamError(null);
+    setIsLoading(false);
+    setEmbed({ id: currentSong.id, start, autoplay: true });
+  }, [currentSong, embed]);
   const closeEmbed = useCallback(() => {
+    const position = embeddedPlayer.current?.getCurrentTime();
+    if (position !== undefined && Number.isFinite(position)) lastPlaybackTime.current = position;
     setEmbed(null);
     setIsPlaying(false);
     setIsLoading(false);
@@ -826,6 +1017,7 @@ export const PlayerProvider: React.FC<{ children: React.ReactNode }> = ({ childr
         isPlaying,
         isLoading,
         streamError,
+        openYouTubeVideo,
         embeddedPlayback: embed && embed.id === currentSong?.id && (
           <YouTubePlayback id={embed.id} title={currentSong.title} start={embed.start} autoplay={embed.autoplay}
             onReady={onEmbedReady} onState={onEmbedState} onError={onEmbedError} onClose={closeEmbed} />

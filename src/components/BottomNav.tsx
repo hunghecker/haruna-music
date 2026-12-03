@@ -1,7 +1,7 @@
 import React from 'react';
 import { Home, Library, Search } from 'lucide-react';
 import type { NavTab } from '../types/music';
-import { MochyMascotIcon } from './MochyIcons';
+import { HarunaLogo } from './MochyIcons';
 
 interface BottomNavProps {
   activeTab: NavTab;
@@ -31,7 +31,7 @@ export const BottomNav: React.FC<BottomNavProps> = ({ activeTab, onSelect }) => 
             {item.id === 'home' && <Home size={21} strokeWidth={active ? 2.4 : 1.8} />}
             {item.id === 'search' && <Search size={21} strokeWidth={active ? 2.4 : 1.8} />}
             {item.id === 'library' && <Library size={21} strokeWidth={active ? 2.4 : 1.8} />}
-            {item.id === 'mochy' && <MochyMascotIcon filled={active} size={22} />}
+            {item.id === 'mochy' && <HarunaLogo size={22} />}
             <span>{item.label}</span>
           </button>
         );

@@ -1,9 +1,10 @@
-import React, { useEffect, useMemo, useRef, useState } from 'react';
+import React, { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { ChevronRight, Dices, Loader2, Play, RefreshCw } from 'lucide-react';
-import { ArtworkThumb, MochyMascotIcon } from '../components/MochyIcons';
+import { ArtworkThumb, HarunaLogo } from '../components/MochyIcons';
 import { SongRow } from '../components/SongRow';
 import { usePlayer } from '../context/PlayerContext';
-import { fetchDiscoverSections, fetchHome } from '../services/innertube';
+import { loadHomeRecommendations } from '../services/homeRecommendations';
+import { getLikedSongs, getPlayHistory } from '../services/storage';
 import type { HomeSection, MoodChip, Song } from '../types/music';
 
 interface HomeScreenProps {
@@ -18,6 +19,10 @@ export const HomeScreen: React.FC<HomeScreenProps> = ({ onOpenBrowse, onOpenMenu
   const [sections, setSections] = useState<HomeSection[]>([]);
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState<string | null>(null);
+  const [updateMessage, setUpdateMessage] = useState('');
+  const activeRequest = useRef<AbortController | null>(null);
+  const feed = useRef<{ mood?: string; sections: HomeSection[] }>({ sections: [] });
+  const updatedAt = useRef(0);
 
   const [gachaRolling, setGachaRolling] = useState(false);
   const [gachaLanded, setGachaLanded] = useState(false);
@@ -129,31 +134,55 @@ export const HomeScreen: React.FC<HomeScreenProps> = ({ onOpenBrowse, onOpenMenu
     gachaFrame.current = requestAnimationFrame(step);
   };
 
-  const load = async (params?: string) => {
+  const load = useCallback(async (mood?: string, append = false) => {
+    activeRequest.current?.abort();
+    const controller = new AbortController();
+    activeRequest.current = controller;
+    if (feed.current.mood !== mood) {
+      feed.current = { mood, sections: [] };
+      setSections([]);
+    }
     setLoading(true);
     setError(null);
+    setUpdateMessage('');
     try {
-      if (!params) {
-        const [homeRes, discoverRes] = await Promise.all([
-          fetchHome(),
-          fetchDiscoverSections().catch(() => [] as HomeSection[]),
-        ]);
-        setChips(homeRes.chips);
-        setSections([...discoverRes, ...homeRes.sections]);
-      } else {
-        const res = await fetchHome(params);
+      const res = await loadHomeRecommendations({
+        mood, append, previous: feed.current.sections, signal: controller.signal,
+        history: getPlayHistory(), liked: getLikedSongs(),
+      });
+      if (controller.signal.aborted) return;
+      if (!mood && res.chips.length) setChips(res.chips);
+      if (res.sections.length) {
+        feed.current = { mood, sections: res.sections };
         setSections(res.sections);
       }
+      if (append) setUpdateMessage(res.added ? '' : 'Chưa tìm thấy thêm bài mới. Bạn có thể thử lại sau.');
+      updatedAt.current = Date.now();
     } catch {
-      setError('Chưa tải được nhạc. Hãy kiểm tra kết nối và thử lại.');
+      if (!controller.signal.aborted) setError('Chưa tải được đề xuất mới. Hãy thử lại.');
     } finally {
-      setLoading(false);
+      if (activeRequest.current === controller) {
+        activeRequest.current = null;
+        setLoading(false);
+      }
     }
-  };
+  }, []);
 
   useEffect(() => {
-    load();
-  }, []);
+    void load();
+    const refreshIfStale = () => {
+      if (!activeRequest.current && feed.current.mood === undefined && document.visibilityState === 'visible'
+        && window.scrollY < 160 && Date.now() - updatedAt.current >= 8 * 60_000) void load();
+    };
+    const timer = window.setInterval(refreshIfStale, 60_000);
+    document.addEventListener('visibilitychange', refreshIfStale);
+    return () => {
+      activeRequest.current?.abort();
+      activeRequest.current = null;
+      window.clearInterval(timer);
+      document.removeEventListener('visibilitychange', refreshIfStale);
+    };
+  }, [load]);
 
   const handleChip = (chip: MoodChip) => {
     if (selectedChip === chip.params) {
@@ -172,13 +201,14 @@ export const HomeScreen: React.FC<HomeScreenProps> = ({ onOpenBrowse, onOpenMenu
     <div className="screen home-screen">
       <header className="screen-header">
         <div className="brand-row">
-          <MochyMascotIcon filled size={26} />
+          <HarunaLogo size={42} />
           <div>
-            <div className="header-kicker">{greeting}</div>
-            <h1 className="screen-title">{settings.username || 'Haruna'}</h1>
+            <div className="header-kicker">{settings.username ? `${greeting}, ${settings.username}` : greeting}</div>
+            <h1 className="screen-title">Haruna Music</h1>
           </div>
         </div>
-        <button type="button" className="icon-btn" onClick={() => load(selectedChip || undefined)} aria-label="Refresh">
+        <button type="button" className="icon-btn" onClick={() => load(selectedChip || undefined)} disabled={loading}
+          aria-label="Làm mới đề xuất" title="Làm mới đề xuất">
           <RefreshCw size={18} className={loading ? 'spin' : ''} />
         </button>
       </header>
@@ -263,7 +293,7 @@ export const HomeScreen: React.FC<HomeScreenProps> = ({ onOpenBrowse, onOpenMenu
       ) : error && sections.length === 0 ? (
         <div className="center-state">
           <p>{error}</p>
-          <button type="button" className="pill-btn primary" onClick={() => load()}>
+          <button type="button" className="pill-btn primary" onClick={() => load(selectedChip || undefined)}>
             Thử lại
           </button>
         </div>
@@ -277,7 +307,7 @@ export const HomeScreen: React.FC<HomeScreenProps> = ({ onOpenBrowse, onOpenMenu
               <h2 className="section-title">{sec.title}</h2>
               {songItems.length > 0 && (
                 <div className="quick-picks-grid">
-                  {songItems.slice(0, 16).map((song) => (
+                  {songItems.map((song) => (
                     <div key={song.id} className="quick-pick-cell">
                       <SongRow song={song} queue={songItems} onOpenMenu={onOpenMenu} />
                     </div>
@@ -303,6 +333,14 @@ export const HomeScreen: React.FC<HomeScreenProps> = ({ onOpenBrowse, onOpenMenu
             </section>
           );
         })
+      )}
+      {sections.length > 0 && !selectedChip && (
+        <div className="setting-actions" aria-live="polite">
+          <button type="button" className="pill-btn" disabled={loading} onClick={() => load(undefined, true)}>
+            {loading ? 'Đang tải đề xuất…' : 'Xem thêm gợi ý'}
+          </button>
+          {(error || updateMessage) && <span className="status-text">{error || updateMessage}</span>}
+        </div>
       )}
     </div>
   );

@@ -25,6 +25,7 @@ export const DEFAULT_SETTINGS: AppSettings = {
   playerStyle: 'flagship',
   playbackRate: 1,
   preservePitch: true,
+  crossfadeSeconds: 5,
 };
 
 function readJson<T>(key: string, fallback: T): T {
@@ -53,6 +54,7 @@ export function getSettings(): AppSettings {
     username: settings.username === 'Mochy Listener' ? DEFAULT_SETTINGS.username : settings.username,
     playbackRate: Number.isFinite(playbackRate) ? Math.min(2, Math.max(0.5, playbackRate)) : 1,
     preservePitch: preservePitch !== false,
+    crossfadeSeconds: [0, 3, 5, 8, 12].includes(settings.crossfadeSeconds) ? settings.crossfadeSeconds : 5,
   };
 }
 

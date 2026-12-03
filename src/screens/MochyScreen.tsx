@@ -1,6 +1,6 @@
 import React, { useState } from 'react';
 import { ChevronLeft, ChevronRight, Pencil, Settings as SettingsIcon, CalendarDays } from 'lucide-react';
-import { ArtworkThumb, MochyMascotIcon } from '../components/MochyIcons';
+import { ArtworkThumb, HarunaLogo } from '../components/MochyIcons';
 import { usePlayer } from '../context/PlayerContext';
 import { YearRecap } from './YearRecap';
 
@@ -121,7 +121,7 @@ export const MochyScreen: React.FC<MochyScreenProps> = ({ onOpenSettings }) => {
   return (
     <div className="screen mochy-profile-screen">
       <div className="mochy-top-logo">
-        <MochyMascotIcon filled size={30} />
+        <HarunaLogo size={30} />
         <button type="button" className="icon-btn" onClick={onOpenSettings} aria-label="Settings">
           <SettingsIcon size={18} />
         </button>

@@ -2,10 +2,12 @@ import React from 'react';
 import { Loader2, Pause, Play, SkipForward } from 'lucide-react';
 import { usePlayer } from '../context/PlayerContext';
 import { ArtworkThumb } from './MochyIcons';
+import { SongCarousel, useSongCarousel } from './SongCarousel';
 
 export const MiniPlayer: React.FC = () => {
   const {
     currentSong,
+    queueIndex,
     isPlaying,
     isLoading,
     currentTime,
@@ -15,6 +17,7 @@ export const MiniPlayer: React.FC = () => {
     nextTrack,
     setPlayerOpen,
   } = usePlayer();
+  const carousel = useSongCarousel(currentSong, queueIndex);
 
   if (!currentSong) return null;
 
@@ -29,11 +32,15 @@ export const MiniPlayer: React.FC = () => {
         onClick={() => setPlayerOpen(true)}
         aria-label={`Mở trình phát: ${currentSong.title}, ${currentSong.artist}`}
       >
-        <ArtworkThumb src={currentSong.thumbnail} alt="" size={40} rounded="50%" />
-        <span className="mini-meta">
-          <span className="mini-title">{currentSong.title}</span>
-          <span className="mini-artist">{currentSong.artist}</span>
-        </span>
+        <SongCarousel as="span" song={currentSong} transition={carousel} className="mini-track-carousel" renderSong={song => (
+          <span className="mini-track">
+            <ArtworkThumb src={song.thumbnail} alt="" size={40} rounded="50%" />
+            <span className="mini-meta">
+              <span className="mini-title">{song.title}</span>
+              <span className="mini-artist">{song.artist}</span>
+            </span>
+          </span>
+        )} />
       </button>
       <div className="mini-controls">
         <button type="button" className="icon-btn" onClick={togglePlay} aria-label={isPlaying ? 'Pause' : 'Play'}>

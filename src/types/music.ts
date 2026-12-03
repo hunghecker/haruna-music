@@ -9,6 +9,7 @@ export interface Song {
   duration?: number; // seconds
   durationText?: string;
   isLocal?: boolean;
+  isMusicVideo?: boolean;
   localUrl?: string;
 }
 
@@ -55,7 +56,8 @@ export interface UserPlaylist {
 export type GlassBlurLevel = 'off' | 'low' | 'high';
 export type RepeatMode = 'off' | 'all' | 'one';
 export type NavTab = 'home' | 'search' | 'library' | 'mochy' | 'settings';
-export type PlayerStyle = 'classic' | 'flagship' | 'turntable' | 'ipod' | 'poster';
+export type PlayerStyle = 'classic' | 'flagship' | 'turntable' | 'ipod' | 'poster' | 'timeline' | 'lyrics'
+  | 'video' | 'bedside' | 'bedsideTiles';
 
 export interface ListeningStats {
   totalSeconds: number;
@@ -84,4 +86,5 @@ export interface AppSettings {
   playerStyle: PlayerStyle;
   playbackRate: number;
   preservePitch: boolean;
+  crossfadeSeconds: number;
 }

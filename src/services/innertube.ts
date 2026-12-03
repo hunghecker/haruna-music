@@ -1,13 +1,15 @@
 import type { AlbumItem, HomeSection, LyricLine, LyricsResult, MoodChip, Song } from '../types/music';
 import { getSettings } from './storage';
+import { makeTimedLine, parseLyricTime } from './karaoke';
 
 // eslint-disable-next-line @typescript-eslint/no-explicit-any
 type AnyObj = Record<string, any>;
 
-async function callInnerTube(endpoint: string, body: AnyObj): Promise<AnyObj> {
+async function callInnerTube(endpoint: string, body: AnyObj, signal?: AbortSignal): Promise<AnyObj> {
   const settings = getSettings();
   const res = await fetch('/api/innertube.php', {
     method: 'POST',
+    signal,
     headers: { 'Content-Type': 'application/json' },
     body: JSON.stringify({
       endpoint,
@@ -31,6 +33,11 @@ function pickThumbnail(thumbnails?: AnyObj[]): string {
   if (!Array.isArray(thumbnails) || thumbnails.length === 0) return '';
   const sorted = [...thumbnails].sort((a, b) => (b.width || 0) - (a.width || 0));
   return sorted[0]?.url || thumbnails[thumbnails.length - 1]?.url || '';
+}
+
+function isMusicVideo(endpoint: AnyObj | undefined): boolean | undefined {
+  const type = endpoint?.watchEndpoint?.watchEndpointMusicSupportedConfigs?.watchEndpointMusicConfig?.musicVideoType;
+  return typeof type === 'string' ? /_OMV$|_UGC$/.test(type) : undefined;
 }
 
 function parseDurationSeconds(text?: string): number | undefined {
@@ -118,6 +125,7 @@ function parseResponsiveItem(renderer: AnyObj): { kind: 'song'; song: Song } | {
         thumbnail: thumb,
         durationText,
         duration: parseDurationSeconds(durationText),
+        isMusicVideo: isMusicVideo(navEndpoint),
       },
     };
   }
@@ -160,6 +168,7 @@ function parseTwoRowItem(renderer: AnyObj): { kind: 'song'; song: Song } | { kin
         title: title || 'Unknown',
         artist: subtitle || 'Unknown Artist',
         thumbnail: thumb,
+        isMusicVideo: isMusicVideo(nav),
       },
     };
   }
@@ -184,11 +193,11 @@ function parseTwoRowItem(renderer: AnyObj): { kind: 'song'; song: Song } | { kin
   return null;
 }
 
-export async function fetchHome(params?: string): Promise<{ chips: MoodChip[]; sections: HomeSection[] }> {
+export async function fetchHome(params?: string, signal?: AbortSignal): Promise<{ chips: MoodChip[]; sections: HomeSection[] }> {
   const body: AnyObj = { browseId: 'FEmusic_home' };
   if (params) body.params = params;
 
-  const data = await callInnerTube('browse', body);
+  const data = await callInnerTube('browse', body, signal);
   const tab = data?.contents?.singleColumnBrowseResultsRenderer?.tabs?.[0]?.tabRenderer?.content?.sectionListRenderer;
 
   const chips: MoodChip[] = [];
@@ -284,11 +293,12 @@ function parseCardShelf(card: AnyObj): { kind: 'song'; song: Song } | { kind: 'c
 export async function searchMusic(
   query: string,
   filter: SearchFilter = 'all',
+  signal?: AbortSignal,
 ): Promise<{ songs: Song[]; cards: AlbumItem[] }> {
   const body: AnyObj = { query };
   if (SEARCH_PARAMS[filter]) body.params = SEARCH_PARAMS[filter];
 
-  const data = await callInnerTube('search', body);
+  const data = await callInnerTube('search', body, signal);
   const tabs = data?.contents?.tabbedSearchResultsRenderer?.tabs || [];
   const sectionList = tabs[0]?.tabRenderer?.content?.sectionListRenderer?.contents || [];
 
@@ -301,7 +311,7 @@ export async function searchMusic(
     const id = parsed.kind === 'song' ? parsed.song.id : parsed.card.id;
     if (seenIds.has(id)) return;
     seenIds.add(id);
-    if (parsed.kind === 'song') songs.push(parsed.song);
+    if (parsed.kind === 'song') songs.push(filter === 'videos' ? { ...parsed.song, isMusicVideo: true } : parsed.song);
     else cards.push(parsed.card);
   };
 
@@ -423,12 +433,12 @@ export async function fetchBrowseDetail(browseId: string, includeRelated = true)
   return { title: title || 'Details', subtitle, thumbnail, songs, cards };
 }
 
-export async function fetchRadioQueue(videoId: string): Promise<Song[]> {
+export async function fetchRadioQueue(videoId: string, signal?: AbortSignal): Promise<Song[]> {
   const data = await callInnerTube('next', {
     videoId,
     playlistId: `RDAMVM${videoId}`,
     isAudioOnly: true,
-  });
+  }, signal);
 
   const tabs = data?.contents?.singleColumnMusicWatchNextResultsRenderer?.tabbedRenderer?.watchNextTabbedResultsRenderer?.tabs || [];
   const queueItems =
@@ -449,6 +459,7 @@ export async function fetchRadioQueue(videoId: string): Promise<Song[]> {
       thumbnail: thumb,
       durationText: dur,
       duration: parseDurationSeconds(dur),
+      isMusicVideo: isMusicVideo(r.navigationEndpoint),
     });
   }
   return songs;
@@ -464,7 +475,8 @@ export function getStreamUrl(videoId: string): string {
 // Some providers append a separate <word:start:end|...> block to each verse.
 function cleanLyricText(value: string): string {
   return value.replace(/<[^<>\r\n]*?:\d+(?:\.\d+)?:\d+(?:\.\d+)?(?:\|[^<>\r\n]*)?>/g, '')
-    .replace(/^\s*\{bg\}\s*/i, '').trim();
+    .replace(/<\d+:\d{2}(?:\.\d+)?>/g, '')
+    .replace(/^\s*(?:\{bg\}|\{agent:[^}]+\})\s*/i, '').trim();
 }
 
 function parseWordTimedLines(value: string): LyricLine[] {
@@ -500,17 +512,31 @@ export function parseLrc(lrc: string): LyricLine[] {
   for (const raw of lrc.split(/\r?\n/)) {
     const prefix = raw.match(/^\s*((?:\[\d+:\d{2}(?:\.\d{1,3})?\])+)(.*)$/);
     if (!prefix) continue;
-    const text = cleanLyricText(prefix[2]);
+    const rawText = prefix[2].replace(/^\s*(?:\{bg\}|\{agent:[^}]+\})\s*/i, '');
+    const text = cleanLyricText(rawText);
     if (!text && prefix[2].trim()) continue;
+    const fragments = [...rawText.matchAll(/<(\d+:\d{2}(?:\.\d+)?)>([^<]*)/g)];
+    const fragmentsStart = fragments[0]?.index ?? 0;
     for (const tag of prefix[1].matchAll(/\[(\d+):(\d{2})(?:\.(\d{1,3}))?\]/g)) {
       const seconds = Number(tag[1]) * 60 + Number(tag[2]) + Number('0.' + (tag[3] ?? '0'));
-      lines.push({ time: Math.max(0, seconds - offset), text });
+      const time = Math.max(0, seconds - offset);
+      if (fragments.length) {
+        const firstTime = parseLyricTime(fragments[0][1]) - offset;
+        const shift = time - Math.max(0, parseLyricTime(prefix[1].slice(1, prefix[1].indexOf(']'))) - offset);
+        const pieces = fragments.map(([, stamp, fragment]) => ({
+          text: fragment, start: parseLyricTime(stamp) - offset + shift,
+        }));
+        if (fragmentsStart) pieces.unshift({ text: rawText.slice(0, fragmentsStart), start: time });
+        lines.push(makeTimedLine(Math.min(time, Math.max(0, firstTime + shift)), pieces, pieces.at(-1)!.start + 0.45));
+      } else {
+        lines.push({ time, text });
+      }
     }
   }
   return lines.sort((a, b) => a.time - b.time);
 }
 
-export async function fetchLyrics(song: Song): Promise<LyricsResult> {
+export async function fetchLyrics(song: Song, signal?: AbortSignal): Promise<LyricsResult> {
   const params = new URLSearchParams({
     title: song.title,
     artist: song.artist,
@@ -518,7 +544,7 @@ export async function fetchLyrics(song: Song): Promise<LyricsResult> {
   if (song.album) params.set('album', song.album);
   if (song.duration) params.set('duration', String(Math.round(song.duration)));
 
-  const res = await fetch(`/api/lyrics.php?${params.toString()}`);
+  const res = await fetch(`/api/lyrics.php?${params.toString()}`, { signal });
   if (!res.ok) return { source: 'none', synced: [], plain: '' };
   const json = await res.json();
   const normalize = (value: string) => value.normalize('NFKC').toLowerCase()
@@ -572,40 +598,4 @@ export async function fetchLyrics(song: Song): Promise<LyricsResult> {
     synced: synced.length ? synced.sort((a, b) => a.time - b.time) : timed,
     plain: plain.split(/\r?\n/).map(cleanLyricText).filter(Boolean).join('\n'),
   };
-}
-
-export async function fetchDiscoverSections(): Promise<HomeSection[]> {
-  const [videosRes, artistsRes, spotifyRes] = await Promise.allSettled([
-    searchMusic('top music video vietnam', 'videos'),
-    searchMusic('ca si noi tieng viet nam', 'artists'),
-    searchMusic('top hits spotify 2025', 'playlists'),
-  ]);
-
-  const extra: HomeSection[] = [];
-
-  if (videosRes.status === 'fulfilled' && videosRes.value.songs.length > 0) {
-    extra.push({
-      title: 'Top Video Music phát nhiều trên YouTube',
-      items: videosRes.value.songs.slice(0, 12).map((song) => ({ kind: 'song', song })),
-    });
-  }
-
-  if (artistsRes.status === 'fulfilled' && artistsRes.value.cards.length > 0) {
-    extra.push({
-      title: 'Nghệ sĩ nổi bật',
-      items: artistsRes.value.cards.slice(0, 12).map((card) => ({
-        kind: 'card',
-        card: { ...card, type: 'artist' },
-      })),
-    });
-  }
-
-  if (spotifyRes.status === 'fulfilled' && spotifyRes.value.cards.length > 0) {
-    extra.push({
-      title: 'Top Hits • Spotify & Bảng xếp hạng',
-      items: spotifyRes.value.cards.slice(0, 12).map((card) => ({ kind: 'card', card })),
-    });
-  }
-
-  return extra;
 }

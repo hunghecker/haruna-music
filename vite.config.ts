@@ -18,9 +18,9 @@ function localApi(): Plugin {
   };
 }
 
-function vercelPublicAssets(): Plugin {
+function bundledPublicAssets(): Plugin {
   return {
-    name: 'haruna-vercel-public-assets',
+    name: 'haruna-bundled-public-assets',
     async generateBundle() {
       const assets = ['robots.txt', 'sitemap.xml', 'images/haruna-logo.png', 'images/haruna-bear-banner.png'];
       for (const fileName of assets) {
@@ -31,7 +31,10 @@ function vercelPublicAssets(): Plugin {
   };
 }
 
-export default defineConfig(({ mode }) => ({
-  plugins: [react(), localApi(), ...(mode === 'vercel' ? [vercelPublicAssets()] : [])],
-  build: { outDir: 'dist', emptyOutDir: true, copyPublicDir: mode !== 'vercel' },
-}));
+export default defineConfig(({ mode }) => {
+  const bundlePublic = mode === 'vercel' || mode === 'desktop';
+  return {
+    plugins: [react(), localApi(), ...(bundlePublic ? [bundledPublicAssets()] : [])],
+    build: { outDir: 'dist', emptyOutDir: true, copyPublicDir: !bundlePublic },
+  };
+});

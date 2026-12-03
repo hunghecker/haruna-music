@@ -1,0 +1,18 @@
+appId: vn.id.qhung.harunamusic
+productName: Haruna Music
+toolsets:
+  winCodeSign: 1.1.0
+directories:
+  output: release-desktop
+files:
+  - dist-desktop/main.cjs
+  - dist/index.html
+  - dist/assets/**
+  - dist/images/haruna-logo.png
+  - LICENSE
+win:
+  icon: desktop/icon.ico
+  artifactName: Haruna-Music-${version}-Windows-${arch}.${ext}
+  target:
+    - target: portable
+      arch: x64

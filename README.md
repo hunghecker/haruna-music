@@ -17,6 +17,10 @@ npm run dev
 ```
 The Vite dev server includes a built-in Node API middleware for `/api/*`, so you can test search, playback, and lyrics locally without PHP installed.
 
+## Windows desktop
+
+Run `npm ci` and `npm run desktop:package` from a Windows x64 machine to build the portable executable in `release-desktop/`. Run `npm run desktop:start` to launch a local build. The desktop app stores its library and settings in its own profile. Backup and Restore can transfer settings, liked songs, playlists, and history. Import local audio files separately.
+
 ## Deploying to Vercel
 
 Import the repository as a Vite project. Vercel uses `vercel.json` to build the frontend and route the existing music API URLs to a Node.js Function. The Vercel build uses the built-in stream providers. Local and PHP hosting also support the optional Piped setting.

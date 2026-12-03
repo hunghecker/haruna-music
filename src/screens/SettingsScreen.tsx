@@ -121,7 +121,7 @@ export const SettingsScreen: React.FC<{ onBack: () => void }> = ({ onBack }) => 
 
       <section className="settings-card glass-surface">
         <h2 className="settings-group-title">Máy chủ & phát nhạc</h2>
-        {import.meta.env.MODE !== 'vercel' && <div className="setting-row">
+        {!['vercel', 'desktop'].includes(import.meta.env.MODE) && <div className="setting-row">
           <label>Optional Piped Fallback URL</label>
           <input
             type="url"

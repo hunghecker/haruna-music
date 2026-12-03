@@ -250,7 +250,7 @@ export const PlayerProvider: React.FC<{ children: React.ReactNode }> = ({ childr
           return;
         }
         const id = isOnline ? new URL(audio.src).searchParams.get('id') : null;
-        if (import.meta.env?.MODE === 'vercel' && id && /^[\w-]{11}$/.test(id)) {
+        if (['vercel', 'desktop'].includes(import.meta.env.MODE) && id && /^[\w-]{11}$/.test(id)) {
           const start = streamRetryRef.current.resumeAt ?? lastPlaybackTime.current;
           audio.pause();
           audio.removeAttribute('src');

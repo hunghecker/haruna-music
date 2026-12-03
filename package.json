@@ -7,7 +7,10 @@
   "scripts": {
     "dev": "vite",
     "build": "tsc && vite build",
-    "preview": "vite preview"
+    "preview": "vite preview",
+    "desktop:build": "tsc && vite build --mode desktop && esbuild desktop/main.ts --bundle --platform=node --format=cjs --external:electron --outfile=dist-desktop/main.cjs",
+    "desktop:start": "npm run desktop:build && electron .",
+    "desktop:package": "npm run desktop:build && electron-builder --config desktop/electron-builder.yml --publish never"
   },
   "dependencies": {
     "lucide-react": "^0.511.0",
@@ -18,7 +21,12 @@
     "@types/react": "^19.1.2",
     "@types/react-dom": "^19.1.2",
     "@vitejs/plugin-react": "^4.4.1",
+    "electron": "45.6.0",
+    "electron-builder": "26.18.0",
+    "esbuild": "0.28.2",
     "typescript": "^5.8.3",
     "vite": "^6.3.5"
-  }
+  },
+  "main": "dist-desktop/main.cjs",
+  "description": "Haruna Music player"
 }

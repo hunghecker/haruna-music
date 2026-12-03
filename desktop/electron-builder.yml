@@ -16,3 +16,14 @@ win:
   target:
     - target: portable
       arch: x64
+    - target: nsis
+      arch: x64
+nsis:
+  artifactName: Haruna-Music-Setup-${version}-Windows-${arch}.${ext}
+  oneClick: false
+  perMachine: false
+  selectPerMachineByDefault: false
+  allowToChangeInstallationDirectory: true
+  createDesktopShortcut: true
+  createStartMenuShortcut: true
+  shortcutName: Haruna Music

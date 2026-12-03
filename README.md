@@ -19,7 +19,7 @@ The Vite dev server includes a built-in Node API middleware for `/api/*`, so you
 
 ## Windows desktop
 
-Run `npm ci` and `npm run desktop:package` from a Windows x64 machine to build the portable executable in `release-desktop/`. Run `npm run desktop:start` to launch a local build. The desktop app stores its library and settings in its own profile. Backup and Restore can transfer settings, liked songs, playlists, and history. Import local audio files separately.
+Run `npm ci` and `npm run desktop:package` on Windows x64 to build the Setup installer and portable executable in `release-desktop/`. Setup adds Haruna Music shortcuts to the Desktop and Start Menu. Run `npm run desktop:start` to launch a local build. The desktop app stores its library and settings in its own profile. Backup and Restore can transfer settings, liked songs, playlists, and history. Import local audio files separately.
 
 ## Deploying to Vercel
 

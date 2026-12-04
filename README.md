@@ -1,36 +1,43 @@
-# Haruna Music
+<div align="center">
+  <img src="public/images/haruna-logo.png" alt="Haruna Music" width="96" height="96">
+  <h1>Haruna Music</h1>
+  <p>Trình phát nhạc cho Windows và trình duyệt với lời đồng bộ, thư viện cá nhân và tùy chỉnh trình phát.</p>
+  <p><a href="https://github.com/hunghecker/haruna-music/releases/latest">Tải cho Windows</a> · <a href="https://qhung.id.vn/">Mở trình phát web</a></p>
+</div>
 
-> Based on [Mochy Music](https://github.com/realidkroo/mochy-music) by **realidkroo**, licensed under **GPL-3.0**.
+## Tính năng
 
-A faithful web port of Mochy Music designed for static + PHP shared hosting (such as iNET `WP-H1` / Apache / LiteSpeed).
+- **Khám phá và tìm kiếm** nhạc trên YouTube Music, xem đề xuất theo tâm trạng và lịch sử nghe.
+- **Lời bài hát đồng bộ** theo dòng hoặc từng chữ khi nguồn lời có mốc tương ứng. Bấm vào một dòng để tua tới đoạn đó.
+- **Trình phát tùy chỉnh** với hàng đợi, chuyển bài crossfade, bộ cân bằng 5 băng tần và hẹn giờ tắt.
+- **Thư viện cá nhân** cho bài yêu thích, lịch sử, playlist và tệp nhạc trên máy. Nhập album hoặc playlist công khai từ Spotify, Apple Music và YouTube. Haruna tìm bản phát tương ứng trên YouTube Music.
+- **Tổng kết năm** dựa trên lịch sử nghe trong Haruna.
 
-## Features
-- **Haruna UI**: Pure black (`#000000`) & glassmorphic surfaces (`#1A1A1A`, `#2C2C2C`, `#333333`), `Inter` typography, floating glass bottom navigation, and dynamic cover-extracted player gradients.
-- **4 Core Tabs**: Home (Quick Picks, Moods, Trending, Keep Listening), Search (live suggestions & categorized results), Your Library (Playlists, Liked Songs, Local Audio uploads via IndexedDB), and Settings (Glass blur, 5-band Web Audio Equalizer, Proxy fallback, Backup/Restore).
-- **Full Player**: MiniPlayer + expandable Full Player with Synced Lyrics (LrcLib), Queue management, Repeat/Shuffle, Seek, Volume, and 5-band Equalizer.
-- **PHP Backend Proxy (`public/api/`)**: Handles CORS-free YouTube Music InnerTube requests, audio stream resolution/range proxying, and LrcLib lyrics fetching on standard PHP shared hosting.
+## Cài đặt trên Windows
 
-## Local Development
+Mở [GitHub Releases](https://github.com/hunghecker/haruna-music/releases/latest) và chọn một trong hai bản cho Windows x64.
+
+| Bản tải | Cách sử dụng |
+| --- | --- |
+| **Setup** | Chạy bộ cài để chọn thư mục và tạo lối tắt trên Desktop và Start Menu. |
+| **Portable** | Mở trực tiếp file .exe. |
+
+Bản Windows mặc định tắt hiệu ứng kính mờ cho hồ sơ mới. Bạn có thể bật lại trong **Cài đặt**. Thư viện được lưu trên thiết bị. Mục **Sao lưu và khôi phục** chuyển được cài đặt, bài yêu thích, playlist và lịch sử giữa bản web và Windows. Tệp nhạc cục bộ cần nhập riêng.
+
+## Phát triển
+
 ```bash
-npm install
+npm ci
 npm run dev
 ```
-The Vite dev server includes a built-in Node API middleware for `/api/*`, so you can test search, playback, and lyrics locally without PHP installed.
 
-## Windows desktop
+Vite chạy frontend và API Node cục bộ. Trên Windows x64, chạy `npm run desktop:start` để mở ứng dụng và `npm run desktop:package` để tạo bộ cài cùng bản portable trong `release-desktop/`.
 
-Run `npm ci` and `npm run desktop:package` on Windows x64 to build the Setup installer and portable executable in `release-desktop/`. Setup adds Haruna Music shortcuts to the Desktop and Start Menu. Run `npm run desktop:start` to launch a local build. The desktop app stores its library and settings in its own profile. Backup and Restore can transfer settings, liked songs, playlists, and history. Import local audio files separately.
+### Triển khai web
 
-## Deploying to Vercel
+- **Vercel** dùng cấu hình `vercel.json` để build frontend và chuyển các yêu cầu API tới Node Function.
+- **Apache hoặc LiteSpeed có PHP** chạy `npm run build` rồi tải toàn bộ nội dung thư mục `dist/` lên thư mục gốc của website, bao gồm `api/` và `.htaccess`.
 
-Import the repository as a Vite project. Vercel uses `vercel.json` to build the frontend and route the existing music API URLs to a Node.js Function. The Vercel build uses the built-in stream providers. Local and PHP hosting also support the optional Piped setting.
+## Giấy phép
 
-## Deploying to iNET Hosting (`qhung.id.vn`)
-1. Run `npm run build`.
-2. Upload the entire contents of `dist/` (including `api/` and `.htaccess`) into `public_html/` on your iNET File Manager.
-3. Open `https://qhung.id.vn`.
-
-## Credits & License
-- Original Android app: **Mochy Music** by [realidkroo](https://github.com/realidkroo/mochy-music) (GPL-3.0).
-- Built on top of the architecture and design of Mochy Music, ViviMusic, and Metrolist.
-- Licensed under [GPL-3.0](./LICENSE).
+Phát hành theo [GPL-3.0](LICENSE).

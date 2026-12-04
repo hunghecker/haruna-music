@@ -10,6 +10,7 @@ files:
   - dist/assets/**
   - dist/images/haruna-logo.png
   - LICENSE
+  - NOTICE
 win:
   icon: desktop/icon.ico
   artifactName: Haruna-Music-${version}-Windows-${arch}.${ext}
@@ -20,6 +21,7 @@ win:
       arch: x64
 nsis:
   artifactName: Haruna-Music-Setup-${version}-Windows-${arch}.${ext}
+  differentialPackage: false
   oneClick: false
   perMachine: false
   selectPerMachineByDefault: false

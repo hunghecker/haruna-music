@@ -260,26 +260,73 @@ export async function handleMusicApi(req: IncomingMessage, res: ServerResponse, 
 
   res.setHeader('Access-Control-Allow-Origin', '*');
 
+  if (path === '/api/apple-music.php') {
+    res.setHeader('Content-Type', 'application/json; charset=utf-8');
+    const storefront = urlObj.searchParams.get('storefront') || '';
+    const id = urlObj.searchParams.get('id') || '';
+    const type = urlObj.searchParams.get('type');
+    if (!/^[a-z]{2}$/.test(storefront) || (type === 'album' ? !/^\d{1,20}$/.test(id)
+      : type !== 'playlist' || !/^pl\.[\w.-]{1,100}$/.test(id))) {
+      res.writeHead(400).end(JSON.stringify({ error: 'Invalid Apple Music collection' }));
+      return;
+    }
+
+    try {
+      const origin = 'https://music.apple.com';
+      let pageUrl = `${origin}/${storefront}/${type}/${id}`;
+      const signal = AbortSignal.timeout(12000);
+      let upstream = await fetch(pageUrl, { signal, redirect: 'manual' });
+      for (let redirects = 0; upstream.status >= 300 && upstream.status < 400 && redirects < 3; redirects++) {
+        const location = upstream.headers.get('location');
+        if (!location) throw new Error('Missing location');
+        const target = new URL(location, pageUrl);
+        if (target.origin !== origin || target.username || target.password) throw new Error('Unexpected location');
+        await upstream.body?.cancel();
+        pageUrl = target.href;
+        upstream = await fetch(pageUrl, { signal, redirect: 'manual' });
+      }
+      if (!upstream.ok) throw new Error('Collection unavailable');
+
+      const html = await upstream.text();
+      const serialized = html.match(/<script\b[^>]*\bid="serialized-server-data"[^>]*>([\s\S]*?)<\/script>/i)?.[1];
+      const page = serialized && JSON.parse(serialized)?.data?.[0];
+      const descriptor = page?.intent?.contentDescriptor;
+      if (descriptor?.kind !== type || descriptor.identifiers?.storeAdamID !== id) throw new Error('Unexpected collection');
+      const sections = page?.data?.sections;
+      const title = sections?.find((section: { itemKind: string }) => section.itemKind === 'containerDetailHeaderLockup')?.items?.[0]?.title;
+      const tracks = sections?.filter((section: { itemKind: string }) => section.itemKind === 'trackLockup')
+        .flatMap((section: { items?: Array<{ title?: string; artistName?: string; duration?: number }> }) => (section.items || [])
+          .filter(track => track.title && track.artistName)
+          .map(track => ({ title: track.title, artist: track.artistName, duration: (track.duration || 0) / 1000 })));
+      if (!title || !tracks?.length) throw new Error('Collection unavailable');
+      res.end(JSON.stringify({ title, tracks }));
+    } catch {
+      res.writeHead(502).end(JSON.stringify({ error: 'Apple Music collection unavailable' }));
+    }
+    return;
+  }
+
   if (path === '/api/spotify-album.php') {
     res.setHeader('Content-Type', 'application/json; charset=utf-8');
     const id = urlObj.searchParams.get('id') || '';
+    const type = urlObj.searchParams.get('type') ?? 'album';
     try {
-      if (!/^[a-zA-Z0-9]{22}$/.test(id)) {
+      if (!/^[a-zA-Z0-9]{22}$/.test(id) || (type !== 'album' && type !== 'playlist')) {
         res.statusCode = 400;
-        res.end(JSON.stringify({ error: 'Invalid album ID' }));
+        res.end(JSON.stringify({ error: 'Invalid Spotify collection' }));
         return;
       }
-      const upstream = await fetch('https://open.spotify.com/embed/album/' + id, { signal: AbortSignal.timeout(12000), redirect: 'error' });
+      const upstream = await fetch(`https://open.spotify.com/embed/${type}/${id}`, { signal: AbortSignal.timeout(12000), redirect: 'error' });
       const match = (await upstream.text()).match(/<script id="__NEXT_DATA__"[^>]*>(.*?)<\/script>/s);
       const album = match && JSON.parse(match[1])?.props?.pageProps?.state?.data?.entity;
-      if (!upstream.ok || !album?.trackList?.length) throw new Error('Album unavailable');
+      if (!upstream.ok || album?.type !== type || !album.trackList?.length) throw new Error('Spotify collection unavailable');
       const tracks = album.trackList.map((track: { title: string; subtitle: string; duration: number }) => ({
         title: track.title, artist: track.subtitle, duration: track.duration / 1000,
       }));
       res.end(JSON.stringify({ title: album.title || album.name, tracks }));
     } catch {
       res.statusCode = 502;
-      res.end(JSON.stringify({ error: 'Spotify album unavailable' }));
+      res.end(JSON.stringify({ error: 'Spotify collection unavailable' }));
     }
     return;
   }

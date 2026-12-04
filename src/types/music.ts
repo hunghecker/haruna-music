@@ -51,6 +51,7 @@ export interface UserPlaylist {
   name: string;
   createdAt: number;
   songs: Song[];
+  sourceUrl?: string;
 }
 
 export type GlassBlurLevel = 'off' | 'low' | 'high';

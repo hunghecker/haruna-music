@@ -59,6 +59,11 @@ body,
   border-radius: 999px;
 }
 
+.mochy-app.blur-off :is(.glass-surface, .glass-pill) {
+  backdrop-filter: none;
+  -webkit-backdrop-filter: none;
+}
+
 .mochy-app {
   min-height: 100dvh;
   background: var(--bg);

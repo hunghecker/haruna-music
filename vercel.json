@@ -5,7 +5,7 @@
   "outputDirectory": "dist",
   "rewrites": [
     {
-      "source": "/api/:endpoint(health|innertube|lyrics|spotify-album|stream).php",
+      "source": "/api/:endpoint(health|innertube|lyrics|spotify-album|apple-music|stream).php",
       "destination": "/api/gateway?__haruna_route=:endpoint"
     }
   ]

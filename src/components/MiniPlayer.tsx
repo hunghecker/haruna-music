@@ -1,8 +1,14 @@
 import React from 'react';
 import { Loader2, Pause, Play, SkipForward } from 'lucide-react';
-import { usePlayer } from '../context/PlayerContext';
+import { usePlaybackTime, usePlayer } from '../context/PlayerContext';
 import { ArtworkThumb } from './MochyIcons';
 import { SongCarousel, useSongCarousel } from './SongCarousel';
+
+function MiniProgress({ duration }: { duration: number }) {
+  const currentTime = usePlaybackTime();
+  const fraction = duration > 0 ? Math.min(1, currentTime / duration) : 0;
+  return <div className="mini-progress" style={{ transform: `scaleX(${fraction})` }} />;
+}
 
 export const MiniPlayer: React.FC = () => {
   const {
@@ -10,7 +16,6 @@ export const MiniPlayer: React.FC = () => {
     queueIndex,
     isPlaying,
     isLoading,
-    currentTime,
     accentColor,
     duration,
     togglePlay,
@@ -21,11 +26,9 @@ export const MiniPlayer: React.FC = () => {
 
   if (!currentSong) return null;
 
-  const progress = duration > 0 ? Math.min(100, (currentTime / duration) * 100) : 0;
-
   return (
     <div className="mini-player glass-surface" style={{ '--mini-accent': accentColor } as React.CSSProperties}>
-      <div className="mini-progress" style={{ transform: `scaleX(${progress / 100})` }} />
+      <MiniProgress duration={duration} />
       <button
         type="button"
         className="mini-open"

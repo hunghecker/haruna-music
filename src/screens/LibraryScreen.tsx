@@ -3,6 +3,7 @@ import { FolderUp, Heart, History, ListMusic, Plus, Search, Trash2 } from 'lucid
 import { SongRow } from '../components/SongRow';
 import { AlbumImport } from '../components/AlbumImport';
 import { usePlayer } from '../context/PlayerContext';
+import type { ImportedAlbum } from '../services/albumImport';
 import { deleteLocalTrack, getAllLocalTracks, saveLocalTrack } from '../services/storage';
 import type { Song, UserPlaylist } from '../types/music';
 
@@ -24,6 +25,11 @@ export const LibraryScreen: React.FC<LibraryScreenProps> = ({ onOpenMenu }) => {
   const [query, setQuery] = useState('');
   const [localSongs, setLocalSongs] = useState<Song[]>([]);
   const fileInputRef = useRef<HTMLInputElement | null>(null);
+
+  function saveAlbum({ title, songs, sourceUrl }: ImportedAlbum) {
+    setSelectedPlaylist(createPlaylist(title, songs, sourceUrl));
+    setQuery('');
+  }
 
   const refreshLocal = () => {
     getAllLocalTracks().then(setLocalSongs).catch(() => {});
@@ -119,10 +125,7 @@ export const LibraryScreen: React.FC<LibraryScreenProps> = ({ onOpenMenu }) => {
 
       {filter === 'playlists' && !activePl && (
         <div className="lib-section">
-          <AlbumImport onSave={(title, songs) => {
-            setSelectedPlaylist(createPlaylist(title, songs));
-            setQuery('');
-          }} />
+          <AlbumImport onSave={saveAlbum} />
           <div className="new-pl-row">
             <input
               type="text"
@@ -198,6 +201,7 @@ export const LibraryScreen: React.FC<LibraryScreenProps> = ({ onOpenMenu }) => {
               </button>
             )}
           </div>
+          {activePl.sourceUrl && <AlbumImport key={activePl.id} sourceUrl={activePl.sourceUrl} onSave={saveAlbum} />}
           <div className="songs-list">
             {visibleSongs.map((s) => (
               <SongRow key={s.id} song={s} queue={activePl.songs} onOpenMenu={onOpenMenu} />

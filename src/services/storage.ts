@@ -13,7 +13,7 @@ const LYRIC_OFFSETS_KEY = 'mochy_lyric_offsets_v1';
 
 export const DEFAULT_SETTINGS: AppSettings = {
   username: 'Haruna Listener',
-  glassBlur: 'high',
+  glassBlur: import.meta.env.MODE === 'desktop' ? 'off' : 'high',
   theme: 'dark',
   pureBlack: true,
   autoQueue: true,

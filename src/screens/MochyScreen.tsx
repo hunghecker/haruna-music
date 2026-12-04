@@ -1,7 +1,7 @@
 import React, { useState } from 'react';
 import { ChevronLeft, ChevronRight, Pencil, Settings as SettingsIcon, CalendarDays } from 'lucide-react';
 import { ArtworkThumb, HarunaLogo } from '../components/MochyIcons';
-import { usePlayer } from '../context/PlayerContext';
+import { useListeningStats, usePlayer } from '../context/PlayerContext';
 import { YearRecap } from './YearRecap';
 
 interface MochyScreenProps {
@@ -9,7 +9,8 @@ interface MochyScreenProps {
 }
 
 export const MochyScreen: React.FC<MochyScreenProps> = ({ onOpenSettings }) => {
-  const { settings, updateSettings, stats, history, playSong } = usePlayer();
+  const { settings, updateSettings, history, playSong } = usePlayer();
+  const stats = useListeningStats();
   const [showStats, setShowStats] = useState(false);
   const [showRecap, setShowRecap] = useState(false);
   const [editingName, setEditingName] = useState(false);

@@ -354,14 +354,15 @@ export async function fetchSearchSuggestions(input: string): Promise<string[]> {
   return out.slice(0, 8);
 }
 
-export async function fetchBrowseDetail(browseId: string, includeRelated = true): Promise<{
+export async function fetchBrowseDetail(browseId: string, includeRelated = true, signal?: AbortSignal, allTracks = false): Promise<{
   title: string;
   subtitle: string;
   thumbnail: string;
   songs: Song[];
   cards: AlbumItem[];
+  albumPlaylistId?: string;
 }> {
-  const data = await callInnerTube('browse', { browseId });
+  const data = await callInnerTube('browse', { browseId }, signal);
 
   // Extract header
   const header =
@@ -370,6 +371,7 @@ export async function fetchBrowseDetail(browseId: string, includeRelated = true)
     data?.header?.musicResponsiveHeaderRenderer;
 
   let title = getRunsText(header?.title?.runs);
+  let albumArtist = '';
   let subtitle = getRunsText(header?.subtitle?.runs) || getRunsText(header?.description?.runs);
   let thumbnail = pickThumbnail(
     header?.thumbnail?.croppedSquareThumbnailRenderer?.thumbnail?.thumbnails ||
@@ -383,6 +385,7 @@ export async function fetchBrowseDetail(browseId: string, includeRelated = true)
     const respHeader = primary?.musicResponsiveHeaderRenderer;
     if (respHeader) {
       title = title || getRunsText(respHeader?.title?.runs);
+      albumArtist = getRunsText(respHeader?.straplineTextOne?.runs);
       subtitle = subtitle || getRunsText(respHeader?.subtitle?.runs);
       thumbnail =
         thumbnail ||
@@ -401,14 +404,35 @@ export async function fetchBrowseDetail(browseId: string, includeRelated = true)
   for (const sec of sectionList) {
     const shelf = sec?.musicShelfRenderer || sec?.musicPlaylistShelfRenderer;
     if (shelf) {
-      for (const item of shelf.contents || []) {
+      const items: AnyObj[] = [...(shelf.contents || [])];
+      if (allTracks) {
+        const seenTokens = new Set<string>();
+        let page: AnyObj[] = items.slice();
+        let token = shelf.continuations?.[0]?.nextContinuationData?.continuation;
+        while (page.length || token) {
+          token ??= page.at(-1)?.continuationItemRenderer?.continuationEndpoint?.continuationCommand?.token;
+          if (!token || seenTokens.has(token)) break;
+          seenTokens.add(token);
+          const result = await callInnerTube('browse', { continuation: token }, signal);
+          const continuation = result.continuationContents?.musicPlaylistShelfContinuation;
+          page = continuation?.contents || result.onResponseReceivedActions?.flatMap((action: AnyObj) =>
+            action.appendContinuationItemsAction?.continuationItems || []) || [];
+          items.push(...page);
+          token = continuation?.continuations?.[0]?.nextContinuationData?.continuation;
+        }
+      }
+      for (const item of items) {
         const r = item?.musicResponsiveListItemRenderer;
-        if (!r) continue;
+        if (!r || (allTracks && r.musicItemRendererDisplayPolicy === 'MUSIC_ITEM_RENDERER_DISPLAY_POLICY_GREY_OUT')) continue;
         const parsed = parseResponsiveItem(r);
         if (!parsed) continue;
         if (parsed.kind === 'song') {
           if (!parsed.song.thumbnail && thumbnail) parsed.song.thumbnail = thumbnail;
           if (!parsed.song.album && title) parsed.song.album = title;
+          if (browseId.startsWith('MPRE')) {
+            parsed.song.albumId ??= browseId;
+            if (parsed.song.artist === 'Unknown Artist' && albumArtist) parsed.song.artist = albumArtist;
+          }
           songs.push(parsed.song);
         } else {
           cards.push(parsed.card);
@@ -430,7 +454,11 @@ export async function fetchBrowseDetail(browseId: string, includeRelated = true)
     }
   }
 
-  return { title: title || 'Details', subtitle, thumbnail, songs, cards };
+  const canonicalUrl = data?.microformat?.microformatDataRenderer?.urlCanonical;
+  const albumPlaylistId = typeof canonicalUrl === 'string'
+    ? canonicalUrl.match(/[?&]list=(OLAK5uy_[\w-]+)(?:&|$)/)?.[1]
+    : undefined;
+  return { title: title || 'Details', subtitle, thumbnail, songs, cards, albumPlaylistId };
 }
 
 export async function fetchRadioQueue(videoId: string, signal?: AbortSignal): Promise<Song[]> {

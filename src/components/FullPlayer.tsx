@@ -23,7 +23,7 @@ import {
   SlidersHorizontal,
   Volume2,
 } from 'lucide-react';
-import { EQ_FREQUENCIES, EQ_PRESETS, usePlayer } from '../context/PlayerContext';
+import { EQ_FREQUENCIES, EQ_PRESETS, usePlaybackTime, usePlayer } from '../context/PlayerContext';
 import { fetchLyrics, parseLrc } from '../services/innertube';
 import { fetchKaraokeLyrics } from '../services/karaoke';
 import { fetchVideoAlignedLyrics } from '../services/videoLyrics';
@@ -56,17 +56,23 @@ function TimedWords({ line, time, offset }: { line: LyricLine; time: number; off
     if (!spans || !line.words) return;
     const words = line.words;
     let frame = 0;
-    function paint() {
+    let nextPaint = 0;
+    const lastProgress: number[] = [];
+    function paint(timestamp: number) {
+      if (isPlaying) frame = requestAnimationFrame(paint);
+      if (import.meta.env.MODE === 'desktop' && timestamp < nextPaint) return;
+      nextPaint = timestamp + 30;
       const position = getPlaybackTime() - offset / 1000;
       words.forEach((word, i) => {
         const progress = Math.max(0, Math.min(1, (position - word.start) / (word.end - word.start)));
+        if (progress === lastProgress[i]) return;
+        lastProgress[i] = progress;
         const element = spans![i];
         element.style.setProperty('--lyric-progress', progress * 100 + '%');
         element.toggleAttribute('data-singing', position >= word.start && position < word.end);
       });
-      if (isPlaying) frame = requestAnimationFrame(paint);
     }
-    paint();
+    paint(performance.now());
     return () => cancelAnimationFrame(frame);
   }, [line, offset, isPlaying, getPlaybackTime, pausedTime]);
   let cursor = 0;
@@ -88,7 +94,6 @@ export const FullPlayer: React.FC = () => {
     streamError,
     embeddedPlayback,
     openYouTubeVideo,
-    currentTime,
     getPlaybackTime,
     duration,
     volume,
@@ -112,6 +117,7 @@ export const FullPlayer: React.FC = () => {
   } = usePlayer();
 
   const [tab, setTab] = useState<PlayerTab>('player');
+  const currentTime = usePlaybackTime(isPlayerOpen && tab !== 'queue');
   const [showEq, setShowEq] = useState(false);
   const [showStylePicker, setShowStylePicker] = useState(false);
   const [showTools, setShowTools] = useState(false);
@@ -132,9 +138,11 @@ export const FullPlayer: React.FC = () => {
   const videoLyrics = karaoke?.source !== 'unison' && videoLyricsEntry?.song === currentSong ? videoLyricsEntry.result : null;
   const lyrics = videoLyrics ?? karaoke ?? (lyricsEntry?.song === currentSong ? lyricsEntry.result : null);
   const recordingDuration = Math.round(duration || currentSong?.duration || 0);
+  const showLyrics = isPlayerOpen && tab !== 'queue';
+  const pausedTime = isPlaying ? undefined : currentTime;
 
   useEffect(() => {
-    if (!currentSong) return;
+    if (!showLyrics || !currentSong) return;
     const controller = new AbortController();
     const track = { ...currentSong, duration: recordingDuration };
     fetchLyrics(track, controller.signal)
@@ -145,22 +153,22 @@ export const FullPlayer: React.FC = () => {
         if (!controller.signal.aborted) setLyricsEntry({ song: currentSong, result: { source: 'none', synced: [], plain: '' } });
       });
     return () => controller.abort();
-  }, [currentSong, recordingDuration]);
+  }, [showLyrics, currentSong, recordingDuration]);
 
   useEffect(() => {
-    if (!isPlayerOpen || !currentSong) return;
+    if (!showLyrics || !currentSong) return;
     const controller = new AbortController();
     const track = { ...currentSong, duration: recordingDuration };
     void fetchKaraokeLyrics(track, controller.signal, parseLrc).then(result => {
       if (!controller.signal.aborted) setKaraokeEntry(result ? { song: currentSong, result } : null);
     }).catch(() => {});
     return () => controller.abort();
-  }, [isPlayerOpen, currentSong, recordingDuration]);
+  }, [showLyrics, currentSong, recordingDuration]);
 
   const exactKaraoke = karaoke?.source === 'unison';
   const hasEmbeddedVideo = Boolean(embeddedPlayback);
   useEffect(() => {
-    if (!isPlayerOpen || !currentSong || currentSong.isLocal || hasEmbeddedVideo || exactKaraoke
+    if (!showLyrics || !currentSong || currentSong.isLocal || hasEmbeddedVideo || exactKaraoke
       || !recordingDuration || (currentSong.isMusicVideo !== true && (currentSong.album || currentSong.isMusicVideo === false))) return;
     const controller = new AbortController();
     const signal = AbortSignal.any([controller.signal, AbortSignal.timeout(25_000)]);
@@ -171,11 +179,11 @@ export const FullPlayer: React.FC = () => {
       if (!controller.signal.aborted) setAligningVideoId(undefined);
     });
     return () => { controller.abort(); setAligningVideoId(undefined); };
-  }, [isPlayerOpen, currentSong, recordingDuration, hasEmbeddedVideo, exactKaraoke]);
+  }, [showLyrics, currentSong, recordingDuration, hasEmbeddedVideo, exactKaraoke]);
 
   useEffect(() => {
     const lines = lyrics?.synced;
-    if (!isPlayerOpen || !lines?.length) { setActiveLyricIdx(-1); return; }
+    if (!showLyrics || !lines?.length) { setActiveLyricIdx(-1); return; }
     let frame = 0;
     let previous = -2;
     const sync = () => {
@@ -194,7 +202,7 @@ export const FullPlayer: React.FC = () => {
     };
     sync();
     return () => cancelAnimationFrame(frame);
-  }, [lyrics, isPlayerOpen, getPlaybackTime, offset, isPlaying, currentTime]);
+  }, [lyrics, showLyrics, getPlaybackTime, offset, isPlaying, pausedTime]);
 
   const followsLyrics = !readingSong || readingSong !== songId;
 

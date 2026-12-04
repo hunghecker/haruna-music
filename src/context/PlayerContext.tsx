@@ -1,4 +1,4 @@
-import React, { createContext, useCallback, useContext, useEffect, useRef, useState } from 'react';
+import React, { createContext, useCallback, useContext, useEffect, useRef, useState, useSyncExternalStore } from 'react';
 import { fetchRadioQueue, getStreamUrl } from '../services/innertube';
 import {
   addListeningSeconds,
@@ -38,7 +38,7 @@ interface PlayerContextValue {
   streamError: string | null;
   embeddedPlayback: React.ReactNode;
   openYouTubeVideo: () => void;
-  currentTime: number;
+  playbackClock: ReturnType<typeof createPlayerStore<number>>;
   getPlaybackTime: () => number;
   duration: number;
   volume: number;
@@ -51,7 +51,7 @@ interface PlayerContextValue {
   likedSongs: Song[];
   playlists: UserPlaylist[];
   history: Song[];
-  stats: ListeningStats;
+  listeningStats: ReturnType<typeof createPlayerStore<ListeningStats>>;
   setPlayerOpen: (open: boolean) => void;
   playSong: (song: Song, newQueue?: Song[]) => void;
   startRadio: (song: Song) => Promise<'started' | 'empty' | 'cancelled'>;
@@ -71,7 +71,7 @@ interface PlayerContextValue {
   setSleepTimer: (minutes: number | 'track' | null) => void;
   isLiked: (id: string) => boolean;
   toggleLike: (song: Song) => void;
-  createPlaylist: (name: string, songs?: Song[]) => UserPlaylist;
+  createPlaylist: (name: string, songs?: Song[], sourceUrl?: string) => UserPlaylist;
   deletePlaylist: (id: string) => void;
   addSongToPlaylist: (playlistId: string, song: Song) => void;
   removeSongFromPlaylist: (playlistId: string, songId: string) => void;
@@ -79,6 +79,25 @@ interface PlayerContextValue {
 }
 
 const PlayerContext = createContext<PlayerContextValue | null>(null);
+
+function createPlayerStore<T>(initial: T) {
+  const listeners = new Set<() => void>();
+  let value = initial;
+  return {
+    getSnapshot: () => value,
+    subscribe: (listener: () => void) => {
+      listeners.add(listener);
+      return () => { listeners.delete(listener); };
+    },
+    set: (next: T) => {
+      if (Object.is(value, next)) return;
+      value = next;
+      listeners.forEach(listener => listener());
+    },
+  };
+}
+
+const ignoreUpdates = () => () => {};
 
 type CrossfadeDeck = {
   audio: HTMLAudioElement;
@@ -160,7 +179,7 @@ export const PlayerProvider: React.FC<{ children: React.ReactNode }> = ({ childr
   const [likedSongs, setLikedSongs] = useState<Song[]>(() => getLikedSongs());
   const [playlists, setPlaylists] = useState<UserPlaylist[]>(() => getPlaylists());
   const [history, setHistory] = useState<Song[]>(() => getPlayHistory());
-  const [stats, setStats] = useState<ListeningStats>(() => getListeningStats());
+  const [listeningStats] = useState(() => createPlayerStore(getListeningStats()));
 
   const [{ songs: queue, index: queueIndex }, setQueue] = useState<{ songs: Song[]; index: number }>({
     songs: [],
@@ -170,7 +189,9 @@ export const PlayerProvider: React.FC<{ children: React.ReactNode }> = ({ childr
   const [isLoading, setIsLoading] = useState(false);
   const [streamError, setStreamError] = useState<string | null>(null);
   const [embed, setEmbed] = useState<{ id: string; start: number; autoplay: boolean } | null>(null);
-  const [currentTime, setCurrentTime] = useState(0);
+  const [playbackClock] = useState(() => createPlayerStore(0));
+  const setCurrentTime = playbackClock.set;
+  const setStats = listeningStats.set;
   const [duration, setDuration] = useState(0);
   const [volume, setVolumeState] = useState(0.9);
   const [repeatMode, setRepeatMode] = useState<RepeatMode>('off');
@@ -320,7 +341,7 @@ export const PlayerProvider: React.FC<{ children: React.ReactNode }> = ({ childr
       audioCtxRef.current = null;
       filtersRef.current = [];
     };
-  }, [cancelCrossfade]);
+  }, [cancelCrossfade, setCurrentTime]);
 
   const ensureWebAudioEq = useCallback(() => {
     const audio = audioRef.current;
@@ -498,7 +519,7 @@ export const PlayerProvider: React.FC<{ children: React.ReactNode }> = ({ childr
         setIsLoading(false);
         return;
       }
-      ensureWebAudioEq();
+      if (eqSettingsRef.current.eqEnabled) ensureWebAudioEq();
       if (audioCtxRef.current?.state === 'suspended') {
         audioCtxRef.current.resume().catch(() => {});
       }
@@ -510,7 +531,7 @@ export const PlayerProvider: React.FC<{ children: React.ReactNode }> = ({ childr
     return () => {
       cancelled = true;
     };
-  }, [currentSong, cancelCrossfade, ensureWebAudioEq, expireSleepTimer, setDeckLevel, setSleepTimer]);
+  }, [currentSong, cancelCrossfade, ensureWebAudioEq, expireSleepTimer, setDeckLevel, setSleepTimer, setCurrentTime, setStats]);
 
   const nextTrack = useCallback(() => {
     if (queue.length === 0) return;
@@ -636,8 +657,19 @@ export const PlayerProvider: React.FC<{ children: React.ReactNode }> = ({ childr
     if (!isPlaying || !currentSong || !audio) return;
     let previousTime = getPlaybackTime();
     let previousTick = performance.now();
+    let listeningSeconds = 0;
+    let recapSeconds = 0;
+    const flush = () => {
+      if (listeningSeconds) setStats(addListeningSeconds(listeningSeconds));
+      if (recapSeconds) {
+        recordRecapListening(currentSong, recapSeconds, !recapCountedPlay.current);
+        recapCountedPlay.current = true;
+      }
+      listeningSeconds = 0;
+      recapSeconds = 0;
+    };
     const timer = window.setInterval(() => {
-      setStats(addListeningSeconds(1));
+      listeningSeconds += 1;
       const mediaTime = getPlaybackTime();
       const elapsed = mediaTime - previousTime;
       const tick = performance.now();
@@ -646,15 +678,19 @@ export const PlayerProvider: React.FC<{ children: React.ReactNode }> = ({ childr
       previousTick = tick;
       const player = embeddedPlayer.current;
       const heardSeconds = elapsed / (player ? 1 : audio.playbackRate);
-      if ((player ? player.getPlayerState() !== 1 : audio.paused || audio.seeking)
-        || heardSeconds <= 0 || heardSeconds > wallSeconds + 0.5) return;
-      const seconds = Math.round(Math.min(heardSeconds, wallSeconds));
-      if (!seconds) return;
-      recordRecapListening(currentSong, seconds, !recapCountedPlay.current);
-      recapCountedPlay.current = true;
+      if (!(player ? player.getPlayerState() !== 1 : audio.paused || audio.seeking)
+        && heardSeconds > 0 && heardSeconds <= wallSeconds + 0.5) {
+        recapSeconds += Math.round(Math.min(heardSeconds, wallSeconds));
+      }
+      if (listeningSeconds >= 5) flush();
     }, 1000);
-    return () => window.clearInterval(timer);
-  }, [isPlaying, currentSong, getPlaybackTime]);
+    window.addEventListener('pagehide', flush);
+    return () => {
+      window.clearInterval(timer);
+      window.removeEventListener('pagehide', flush);
+      flush();
+    };
+  }, [isPlaying, currentSong, getPlaybackTime, setStats]);
 
   // Handle track end & MediaSession handlers
   useEffect(() => {
@@ -829,7 +865,7 @@ export const PlayerProvider: React.FC<{ children: React.ReactNode }> = ({ childr
     if (streamRetryRef.current.resumeAt !== null) streamRetryRef.current.resumeAt = position;
     audio.currentTime = position;
     setCurrentTime(position);
-  }, [cancelCrossfade]);
+  }, [cancelCrossfade, setCurrentTime]);
 
   const setVolume = useCallback((vol: number) => {
     const clamped = Math.max(0, Math.min(1, vol));
@@ -905,15 +941,22 @@ export const PlayerProvider: React.FC<{ children: React.ReactNode }> = ({ childr
     });
   }, []);
 
-  const createPlaylist = useCallback((name: string, songs: Song[] = []) => {
+  const createPlaylist = useCallback((name: string, songs: Song[] = [], sourceUrl?: string) => {
     const pl: UserPlaylist = {
-      id: `pl_${Date.now()}_${Math.random().toString(36).slice(2, 9)}`,
+      id: sourceUrl ? `album_${encodeURIComponent(sourceUrl)}` : `pl_${Date.now()}_${Math.random().toString(36).slice(2, 9)}`,
       name: name.trim() || 'New Playlist',
       createdAt: Date.now(),
-      songs,
+      songs: sourceUrl ? [...new Map(songs.map(song => [song.id, song])).values()] : songs,
+      sourceUrl,
     };
     setPlaylists((prev) => {
-      const next = [pl, ...prev];
+      const existing = sourceUrl ? prev.find(item => item.id === pl.id) : undefined;
+      const importedIds = new Set(pl.songs.map(song => song.id));
+      // A partial match must not erase previously imported or manually added songs.
+      const next = existing ? prev.map(item => item.id === pl.id ? {
+        ...item,
+        songs: [...pl.songs, ...item.songs.filter(song => !importedIds.has(song.id))],
+      } : item) : [pl, ...prev];
       savePlaylists(next);
       return next;
     });
@@ -952,12 +995,16 @@ export const PlayerProvider: React.FC<{ children: React.ReactNode }> = ({ childr
   }, []);
 
   const updateSettings = useCallback((patch: Partial<AppSettings>) => {
+    if (patch.eqEnabled && audioRef.current?.hasAttribute('src') && !embeddedPlayer.current) {
+      ensureWebAudioEq();
+      if (audioCtxRef.current?.state === 'suspended') void audioCtxRef.current.resume().catch(() => {});
+    }
     setSettings((prev) => {
       const next = { ...prev, ...patch };
       saveSettings(next);
       return next;
     });
-  }, []);
+  }, [ensureWebAudioEq]);
 
   const onEmbedReady = useCallback((player: YouTubePlayer | null) => {
     embeddedPlayer.current = player;
@@ -1004,9 +1051,11 @@ export const PlayerProvider: React.FC<{ children: React.ReactNode }> = ({ childr
       if (Number.isFinite(time)) setCurrentTime(time);
       if (Number.isFinite(length) && length > 0) setDuration(length);
     };
-    const timer = window.setInterval(sync, 160);
+    sync();
+    if (!isPlaying && !isLoading) return;
+    const timer = window.setInterval(sync, 250);
     return () => window.clearInterval(timer);
-  }, [embed]);
+  }, [embed, isPlaying, isLoading, setCurrentTime]);
 
   return (
     <PlayerContext.Provider
@@ -1022,7 +1071,7 @@ export const PlayerProvider: React.FC<{ children: React.ReactNode }> = ({ childr
           <YouTubePlayback id={embed.id} title={currentSong.title} start={embed.start} autoplay={embed.autoplay}
             onReady={onEmbedReady} onState={onEmbedState} onError={onEmbedError} onClose={closeEmbed} />
         ),
-        currentTime,
+        playbackClock,
         getPlaybackTime,
         duration,
         volume,
@@ -1035,7 +1084,7 @@ export const PlayerProvider: React.FC<{ children: React.ReactNode }> = ({ childr
         likedSongs,
         playlists,
         history,
-        stats,
+        listeningStats,
         setPlayerOpen,
         playSong,
         startRadio,
@@ -1071,4 +1120,14 @@ export function usePlayer(): PlayerContextValue {
   const ctx = useContext(PlayerContext);
   if (!ctx) throw new Error('usePlayer must be used inside PlayerProvider');
   return ctx;
+}
+
+export function usePlaybackTime(enabled = true): number {
+  const { playbackClock } = usePlayer();
+  return useSyncExternalStore(enabled ? playbackClock.subscribe : ignoreUpdates, playbackClock.getSnapshot);
+}
+
+export function useListeningStats(): ListeningStats {
+  const { listeningStats } = usePlayer();
+  return useSyncExternalStore(listeningStats.subscribe, listeningStats.getSnapshot);
 }

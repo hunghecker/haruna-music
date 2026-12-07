@@ -3,7 +3,7 @@ import { ArrowLeft, Loader2, Play, Shuffle } from 'lucide-react';
 import { ArtworkThumb } from '../components/MochyIcons';
 import { SongRow } from '../components/SongRow';
 import { usePlayer } from '../context/PlayerContext';
-import { fetchBrowseDetail } from '../services/innertube';
+import { fetchBrowseDetail, VIETNAM_TOP_SONGS_BROWSE_ID } from '../services/innertube';
 import type { AlbumItem, Song } from '../types/music';
 
 interface DetailScreenProps {
@@ -29,8 +29,9 @@ export const DetailScreen: React.FC<DetailScreenProps> = ({
 
   useEffect(() => {
     let cancelled = false;
+    const controller = new AbortController();
     setLoading(true);
-    fetchBrowseDetail(browseId)
+    fetchBrowseDetail(browseId, true, controller.signal, browseId === VIETNAM_TOP_SONGS_BROWSE_ID)
       .then((res) => {
         if (cancelled) return;
         setTitle(res.title);
@@ -45,6 +46,7 @@ export const DetailScreen: React.FC<DetailScreenProps> = ({
       });
     return () => {
       cancelled = true;
+      controller.abort();
     };
   }, [browseId]);
 

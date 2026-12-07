@@ -1355,6 +1355,8 @@ body,
   gap: 6px;
 }
 
+.song-row.chart-unavailable { cursor: default; }
+
 /* === Mochy Profile & Stats Screen === */
 .mochy-profile-screen {
   padding-top: 12px;

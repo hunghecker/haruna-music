@@ -5,6 +5,8 @@ import { makeTimedLine, parseLyricTime } from './karaoke';
 // eslint-disable-next-line @typescript-eslint/no-explicit-any
 type AnyObj = Record<string, any>;
 
+export const VIETNAM_TOP_SONGS_BROWSE_ID = 'VLPL4fGSI1pDJn4bRKr6tjRWaGlqRg_zY_is';
+
 async function callInnerTube(endpoint: string, body: AnyObj, signal?: AbortSignal): Promise<AnyObj> {
   const settings = getSettings();
   const res = await fetch('/api/innertube.php', {

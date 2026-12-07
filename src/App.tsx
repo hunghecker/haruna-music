@@ -10,6 +10,8 @@ import { LibraryScreen } from './screens/LibraryScreen';
 import { MochyScreen } from './screens/MochyScreen';
 import { SearchScreen } from './screens/SearchScreen';
 import { SettingsScreen } from './screens/SettingsScreen';
+import { SpotifyChartScreen } from './screens/SpotifyChartScreen';
+import { SPOTIFY_VIETNAM_CHART } from './services/albumImport';
 import type { NavTab, Song } from './types/music';
 
 const MochyShell: React.FC = () => {
@@ -32,7 +34,9 @@ const MochyShell: React.FC = () => {
   return (
     <div className={`mochy-app blur-${settings.glassBlur}`} data-theme={settings.theme === 'light' ? 'light' : 'dark'}>
       <main className={`mochy-main${currentSong ? ' has-mini-player' : ''}`}>
-        {currentBrowseId ? (
+        {currentBrowseId === SPOTIFY_VIETNAM_CHART ? (
+          <SpotifyChartScreen onBack={() => setBrowseStack(prev => prev.slice(0, -1))} onOpenMenu={setMenuSong} />
+        ) : currentBrowseId ? (
           <DetailScreen
             browseId={currentBrowseId}
             onBack={() => setBrowseStack((prev) => prev.slice(0, -1))}

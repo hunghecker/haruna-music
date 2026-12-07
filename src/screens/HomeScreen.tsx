@@ -2,8 +2,11 @@ import React, { useCallback, useEffect, useMemo, useRef, useState } from 'react'
 import { ChevronRight, Dices, Loader2, Play, RefreshCw } from 'lucide-react';
 import { ArtworkThumb, HarunaLogo } from '../components/MochyIcons';
 import { SongRow } from '../components/SongRow';
+import { SpotifyChartRow } from '../components/SpotifyChartRow';
 import { usePlayer } from '../context/PlayerContext';
 import { loadHomeRecommendations } from '../services/homeRecommendations';
+import { fetchSpotifyVietnamChart, matchSpotifyChartTracks, SPOTIFY_VIETNAM_CHART, type CatalogTrack } from '../services/albumImport';
+import { fetchBrowseDetail, VIETNAM_TOP_SONGS_BROWSE_ID } from '../services/innertube';
 import { getLikedSongs, getPlayHistory } from '../services/storage';
 import type { HomeSection, MoodChip, Song } from '../types/music';
 
@@ -12,11 +15,18 @@ interface HomeScreenProps {
   onOpenMenu: (song: Song) => void;
 }
 
+const SPOTIFY_REFRESH_INTERVAL = 15 * 60_000;
+
 export const HomeScreen: React.FC<HomeScreenProps> = ({ onOpenBrowse, onOpenMenu }) => {
   const { settings, history, likedSongs, playSong } = usePlayer();
   const [chips, setChips] = useState<MoodChip[]>([]);
   const [selectedChip, setSelectedChip] = useState<string | null>(null);
   const [sections, setSections] = useState<HomeSection[]>([]);
+  const [topSongs, setTopSongs] = useState<Song[]>([]);
+  const [spotifyTracks, setSpotifyTracks] = useState<CatalogTrack[]>([]);
+  const [spotifyMatches, setSpotifyMatches] = useState<{ tracks: CatalogTrack[]; songs: Array<Song | undefined> }>();
+  const [spotifyStatus, setSpotifyStatus] = useState('Đang tải bảng xếp hạng Spotify…');
+  const [spotifyRefresh, setSpotifyRefresh] = useState(0);
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState<string | null>(null);
   const [updateMessage, setUpdateMessage] = useState('');
@@ -31,6 +41,60 @@ export const HomeScreen: React.FC<HomeScreenProps> = ({ onOpenBrowse, onOpenMenu
   const gachaFrame = useRef(0);
 
   useEffect(() => () => cancelAnimationFrame(gachaFrame.current), []);
+
+  useEffect(() => {
+    const controller = new AbortController();
+    void fetchBrowseDetail(VIETNAM_TOP_SONGS_BROWSE_ID, false, controller.signal)
+      .then(({ songs }) => { if (!controller.signal.aborted) setTopSongs(songs); })
+      .catch(() => {});
+    return () => controller.abort();
+  }, []);
+
+  useEffect(() => {
+    let request: AbortController | undefined;
+    let lastChecked = 0;
+    const refresh = async () => {
+      if (request) return;
+      request = new AbortController();
+      const { signal } = request;
+      lastChecked = Date.now();
+      try {
+        const preview = (await fetchSpotifyVietnamChart(signal)).slice(0, 8);
+        if (signal.aborted) return;
+        setSpotifyTracks(previous => JSON.stringify(previous) === JSON.stringify(preview) ? previous : preview);
+        setSpotifyStatus('');
+      } catch {
+        if (!signal.aborted) setSpotifyStatus('Chưa thể tải bản cập nhật Spotify.');
+      } finally {
+        request = undefined;
+      }
+    };
+    const refreshIfVisible = () => {
+      if (document.visibilityState === 'visible' && Date.now() - lastChecked >= SPOTIFY_REFRESH_INTERVAL) void refresh();
+    };
+    void refresh();
+    const timer = window.setInterval(refreshIfVisible, SPOTIFY_REFRESH_INTERVAL);
+    document.addEventListener('visibilitychange', refreshIfVisible);
+    return () => {
+      request?.abort();
+      window.clearInterval(timer);
+      document.removeEventListener('visibilitychange', refreshIfVisible);
+    };
+  }, [spotifyRefresh]);
+
+  useEffect(() => {
+    if (!spotifyTracks.length) return;
+    const controller = new AbortController();
+    void matchSpotifyChartTracks(spotifyTracks, controller.signal)
+      .then(songs => {
+        if (!controller.signal.aborted) setSpotifyMatches({ tracks: spotifyTracks, songs });
+      })
+      .catch(() => {});
+    return () => controller.abort();
+  }, [spotifyTracks]);
+
+  const spotifySongs = spotifyMatches?.tracks === spotifyTracks ? spotifyMatches.songs : [];
+  const spotifyQueue = spotifySongs.filter((song): song is Song => Boolean(song));
   const [pointerKick, setPointerKick] = useState(false);
 
   const gachaPool = useMemo(() => {
@@ -207,8 +271,11 @@ export const HomeScreen: React.FC<HomeScreenProps> = ({ onOpenBrowse, onOpenMenu
             <h1 className="screen-title">Haruna Music</h1>
           </div>
         </div>
-        <button type="button" className="icon-btn" onClick={() => load(selectedChip || undefined)} disabled={loading}
-          aria-label="Làm mới đề xuất" title="Làm mới đề xuất">
+        <button type="button" className="icon-btn" onClick={() => {
+          void load(selectedChip || undefined);
+          if (!selectedChip) setSpotifyRefresh(refresh => refresh + 1);
+        }} disabled={loading}
+          aria-label="Làm mới đề xuất và Spotify" title="Làm mới đề xuất và Spotify">
           <RefreshCw size={18} className={loading ? 'spin' : ''} />
         </button>
       </header>
@@ -264,6 +331,46 @@ export const HomeScreen: React.FC<HomeScreenProps> = ({ onOpenBrowse, onOpenMenu
               ))}
             </div>
           </div>
+        </section>
+      )}
+
+      {!selectedChip && (
+        <section className="home-section">
+          <div className="section-head-row">
+            <h2 className="section-title">Top 100 bài hát Việt Nam</h2>
+            <button type="button" className="chip-btn section-title-arrow" onClick={() => onOpenBrowse(VIETNAM_TOP_SONGS_BROWSE_ID)}>
+              Xem bảng xếp hạng <ChevronRight size={16} aria-hidden="true" />
+            </button>
+          </div>
+          {topSongs.length > 0 && (
+            <div className="quick-picks-grid">
+              {topSongs.slice(0, 8).map((song, index) => (
+                <div key={`${song.id}-${index}`} className="quick-pick-cell">
+                  <SongRow song={song} queue={topSongs} indexLabel={index + 1} onOpenMenu={onOpenMenu} />
+                </div>
+              ))}
+            </div>
+          )}
+        </section>
+      )}
+
+      {!selectedChip && (
+        <section className="home-section">
+          <div className="section-head-row">
+            <h2 className="section-title">Top 50 Spotify Việt Nam</h2>
+            <button type="button" className="chip-btn section-title-arrow" onClick={() => onOpenBrowse(SPOTIFY_VIETNAM_CHART)}>
+              Xem bảng xếp hạng Spotify <ChevronRight size={16} aria-hidden="true" />
+            </button>
+          </div>
+          {spotifyStatus && <p className="detail-sub" role="status">{spotifyStatus}</p>}
+          {spotifyTracks.length > 0 && <div className="quick-picks-grid">
+            {spotifyTracks.map((track, index) => (
+              <div key={index} className="quick-pick-cell">
+                <SpotifyChartRow track={track} song={spotifySongs[index]} rank={index + 1} queue={spotifyQueue}
+                  matchingDone={spotifySongs.length > 0} onOpenMenu={onOpenMenu} />
+              </div>
+            ))}
+          </div>}
         </section>
       )}
 

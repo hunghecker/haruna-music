@@ -9,9 +9,10 @@ interface SongRowProps {
   queue?: Song[];
   indexLabel?: number;
   onOpenMenu?: (song: Song) => void;
+  display?: Pick<Song, 'title' | 'artist' | 'durationText'>;
 }
 
-export const SongRow: React.FC<SongRowProps> = ({ song, queue, indexLabel, onOpenMenu }) => {
+export const SongRow: React.FC<SongRowProps> = ({ song, queue, indexLabel, onOpenMenu, display = song }) => {
   const { currentSong, isPlaying, playSong, togglePlay } = usePlayer();
   const isCurrent = currentSong?.id === song.id;
 
@@ -39,10 +40,10 @@ export const SongRow: React.FC<SongRowProps> = ({ song, queue, indexLabel, onOpe
         )}
       </div>
       <div className="song-meta">
-        <div className="song-title">{song.title}</div>
+        <div className="song-title">{display.title}</div>
         <div className="song-sub">
-          {song.artist}
-          {song.durationText ? ` • ${song.durationText}` : ''}
+          {display.artist}
+          {display.durationText ? ` • ${display.durationText}` : ''}
         </div>
       </div>
       {onOpenMenu && (

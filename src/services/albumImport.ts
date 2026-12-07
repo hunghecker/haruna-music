@@ -1,11 +1,14 @@
 import { fetchBrowseDetail, searchMusic } from './innertube';
 import type { Song } from '../types/music';
 
-interface CatalogTrack {
+export interface CatalogTrack {
   title: string;
   artist: string;
   duration: number;
 }
+
+export const SPOTIFY_VIETNAM_CHART = 'spotify:playlist:37i9dQZEVXbLdGSmz6xilI';
+export const SPOTIFY_VIETNAM_CHART_URL = 'https://open.spotify.com/playlist/37i9dQZEVXbLdGSmz6xilI';
 
 type CollectionType = 'album' | 'playlist';
 type ImportProgress = (done: number, total: number) => void;
@@ -100,6 +103,44 @@ async function findCatalogAlbumTracks(title: string, artist: string, apple: bool
   return (await fetchBrowseDetail(album.id, false, AbortSignal.timeout(12000))).songs;
 }
 
+async function findCatalogTrack(track: CatalogTrack, title: string, albumTracks: Song[], apple: boolean, signal?: AbortSignal) {
+  const albumMatch = bestCatalogMatch(track, title, albumTracks, apple);
+  if (albumMatch && !albumMatch.isMusicVideo) return albumMatch;
+  const searchSignal = () => signal ? AbortSignal.any([signal, AbortSignal.timeout(10000)]) : AbortSignal.timeout(10000);
+  const { songs } = await searchMusic(track.title + ' ' + track.artist, 'songs', searchSignal());
+  const match = bestCatalogMatch(track, title, songs, apple) || albumMatch;
+  if (match) return match;
+
+  const cleanTitle = withoutGuest(track.title);
+  const artist = track.artist.split(',')[0].trim();
+  if (cleanTitle === track.title && artist === track.artist) return undefined;
+  const fallback = await searchMusic(cleanTitle + ' ' + artist, 'songs', searchSignal());
+  return bestCatalogMatch(track, title, fallback.songs, apple);
+}
+
+export async function fetchSpotifyVietnamChart(signal: AbortSignal): Promise<CatalogTrack[]> {
+  const id = SPOTIFY_VIETNAM_CHART.split(':').at(-1);
+  const response = await fetch(`/api/spotify-album.php?id=${id}&type=playlist`, {
+    cache: 'no-store',
+    signal: AbortSignal.any([signal, AbortSignal.timeout(15000)]),
+  });
+  if (!response.ok) throw new Error('Chưa tải được bảng xếp hạng Spotify.');
+  const { tracks }: { tracks?: CatalogTrack[] } = await response.json();
+  if (!Array.isArray(tracks) || !tracks.length) throw new Error('Spotify chưa trả về danh sách bài hát.');
+  return tracks.slice(0, 50);
+}
+
+export async function matchSpotifyChartTracks(tracks: CatalogTrack[], signal: AbortSignal) {
+  const matches: Array<Song | undefined> = [];
+  for (let start = 0; start < tracks.length; start += 5) {
+    signal.throwIfAborted();
+    const batch = await Promise.allSettled(tracks.slice(start, start + 5)
+      .map(track => findCatalogTrack(track, '', [], false, signal)));
+    matches.push(...batch.map(result => result.status === 'fulfilled' ? result.value : undefined));
+  }
+  return matches;
+}
+
 async function readCatalogCollection(endpoint: string, sourceUrl: string, provider: 'Spotify' | 'Apple Music',
   type: CollectionType, onProgress?: ImportProgress): Promise<ImportedAlbum> {
   const apple = provider === 'Apple Music';
@@ -115,19 +156,8 @@ async function readCatalogCollection(endpoint: string, sourceUrl: string, provid
 
   onProgress?.(0, album.tracks.length);
   for (let start = 0; start < album.tracks.length; start += 5) {
-    const results = await Promise.allSettled(album.tracks.slice(start, start + 5).map(async track => {
-      const albumMatch = bestCatalogMatch(track, album.title, albumTracks, apple);
-      if (albumMatch && !albumMatch.isMusicVideo) return albumMatch;
-      const { songs } = await searchMusic(track.title + ' ' + track.artist, 'songs', AbortSignal.timeout(10000));
-      const match = bestCatalogMatch(track, album.title, songs, apple) || albumMatch;
-      if (match) return match;
-
-      const title = withoutGuest(track.title);
-      const artist = track.artist.split(',')[0].trim();
-      if (title === track.title && artist === track.artist) return undefined;
-      const fallback = await searchMusic(title + ' ' + artist, 'songs', AbortSignal.timeout(10000));
-      return bestCatalogMatch(track, album.title, fallback.songs, apple);
-    }));
+    const results = await Promise.allSettled(album.tracks.slice(start, start + 5)
+      .map(track => findCatalogTrack(track, album.title, albumTracks, apple)));
     matched.push(...results.map(result => result.status === 'fulfilled' ? result.value : undefined));
     onProgress?.(matched.length, album.tracks.length);
   }

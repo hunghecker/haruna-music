@@ -9,6 +9,8 @@ interface CachedStream {
   expiresAt: number;
 }
 
+type StreamDiagnostic = Record<string, string | number>;
+
 const streamCache = new Map<string, CachedStream>();
 const CHUNK_SIZE = 1024 * 1024; // 1MB bounded range chunks
 let cachedVisionOsVisitor: { id: string; expiresAt: number } | null = null;
@@ -62,12 +64,16 @@ async function validateAndBuildEntry(
   candidate: { url: string; mimeType: string; bitrate?: number; contentLength?: string },
   ua: string,
   verifyEndByte: boolean,
+  diagnostics: StreamDiagnostic[],
 ): Promise<CachedStream | null> {
   try {
     const probe = await fetch(candidate.url, {
       headers: { 'User-Agent': ua, Range: 'bytes=0-0' },
     });
-    if (probe.status !== 200 && probe.status !== 206) return null;
+    if (probe.status !== 200 && probe.status !== 206) {
+      diagnostics.push({ step: 'first-byte', status: probe.status });
+      return null;
+    }
 
     let total = Number(candidate.contentLength || 0);
     if (!total) {
@@ -75,13 +81,19 @@ async function validateAndBuildEntry(
       const m = cr.match(/\/(\d+)/);
       if (m) total = Number(m[1]);
     }
-    if (total <= 0) return null;
+    if (total <= 0) {
+      diagnostics.push({ step: 'audio-length', status: probe.status });
+      return null;
+    }
 
     if (verifyEndByte && total > 1) {
       const endProbe = await fetch(candidate.url, {
         headers: { 'User-Agent': ua, Range: `bytes=${total - 1}-${total - 1}` },
       });
-      if (endProbe.status !== 200 && endProbe.status !== 206) return null;
+      if (endProbe.status !== 200 && endProbe.status !== 206) {
+        diagnostics.push({ step: 'last-byte', status: endProbe.status });
+        return null;
+      }
     }
 
     const entry: CachedStream = {
@@ -95,6 +107,7 @@ async function validateAndBuildEntry(
     streamCache.set(videoId, entry);
     return entry;
   } catch {
+    diagnostics.push({ step: 'audio-probe-error' });
     return null;
   }
 }
@@ -106,6 +119,23 @@ async function resolveStream(videoId: string, piped: string): Promise<CachedStre
   }
 
   type AudioFmt = { url: string; mimeType: string; bitrate?: number; contentLength?: string };
+
+  const diagnostics: StreamDiagnostic[] = [];
+
+  async function readPlayer(response: Response, client: string) {
+    if (!response.ok) {
+      diagnostics.push({ step: 'player', client, status: response.status });
+      return null;
+    }
+    const body = await response.json();
+    const rawStatus = body?.playabilityStatus?.status;
+    const playability = typeof rawStatus === 'string' && /^[A-Z_]{1,40}$/.test(rawStatus) ? rawStatus : 'UNKNOWN';
+    const formats: AudioFmt[] = (body?.streamingData?.adaptiveFormats || []).filter(
+      (format: AudioFmt) => format.url && format.mimeType?.startsWith('audio/'),
+    );
+    diagnostics.push({ step: 'player', client, status: response.status, playability, audioUrls: formats.length });
+    return { playability, formats };
+  }
 
   const sortAudioFormats = (formats: AudioFmt[]) =>
     formats.sort((a, b) => {
@@ -119,7 +149,10 @@ async function resolveStream(videoId: string, piped: string): Promise<CachedStre
   for (let attempt = 0; attempt < 2; attempt++) {
     try {
       const visitorData = await getVisionOsVisitorId(attempt > 0);
-      if (!visitorData) break;
+      if (!visitorData) {
+        diagnostics.push({ step: 'visitor-id', client: 'VISIONOS' });
+        break;
+      }
       const r = await fetch('https://www.youtube.com/youtubei/v1/player?prettyPrint=false', {
         method: 'POST',
         headers: {
@@ -137,22 +170,17 @@ async function resolveStream(videoId: string, piped: string): Promise<CachedStre
           racyCheckOk: true,
         }),
       });
-      if (!r.ok) continue;
-      const j = await r.json();
-      if (j?.playabilityStatus?.status === 'LOGIN_REQUIRED') {
-        // Burned visitor id -> mint fresh one on next attempt
-        continue;
-      }
-      const formats: AudioFmt[] = (j?.streamingData?.adaptiveFormats || []).filter(
-        (f: AudioFmt) => f.url && f.mimeType?.startsWith('audio/'),
-      );
+      const result = await readPlayer(r, 'VISIONOS');
+      if (!result || result.playability === 'LOGIN_REQUIRED') continue;
+      const { formats } = result;
       sortAudioFormats(formats);
       for (const cand of formats) {
-        const entry = await validateAndBuildEntry(videoId, cand, VISIONOS_UA, true);
+        const entry = await validateAndBuildEntry(videoId, cand, VISIONOS_UA, true, diagnostics);
         if (entry) return entry;
       }
       break;
     } catch {
+      diagnostics.push({ step: 'player-error', client: 'VISIONOS' });
       break;
     }
   }
@@ -202,20 +230,17 @@ async function resolveStream(videoId: string, piped: string): Promise<CachedStre
           racyCheckOk: true,
         }),
       });
-      if (!r.ok) continue;
-      const j = await r.json();
-      const formats: AudioFmt[] = (j?.streamingData?.adaptiveFormats || []).filter(
-        (f: AudioFmt) => f.url && f.mimeType?.startsWith('audio/'),
-      );
-      if (formats.length === 0) continue;
+      const result = await readPlayer(r, c.client.clientName);
+      if (!result?.formats.length) continue;
+      const { formats } = result;
       sortAudioFormats(formats);
 
       for (const candidate of formats) {
-        const entry = await validateAndBuildEntry(videoId, candidate, c.ua, false);
+        const entry = await validateAndBuildEntry(videoId, candidate, c.ua, false, diagnostics);
         if (entry) return entry;
       }
     } catch {
-      // try next client
+      diagnostics.push({ step: 'player-error', client: c.client.clientName });
     }
   }
 
@@ -251,6 +276,7 @@ async function resolveStream(videoId: string, piped: string): Promise<CachedStre
     }
   }
 
+  console.warn('[haruna-stream] ' + JSON.stringify({ videoId, diagnostics }));
   return null;
 }
 

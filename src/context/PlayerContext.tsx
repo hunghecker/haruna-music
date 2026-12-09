@@ -867,6 +867,41 @@ export const PlayerProvider: React.FC<{ children: React.ReactNode }> = ({ childr
     setCurrentTime(position);
   }, [cancelCrossfade, setCurrentTime]);
 
+  useEffect(() => {
+    if (import.meta.env.MODE !== 'desktop' || !('mediaSession' in navigator)) return;
+    const media = navigator.mediaSession;
+    media.playbackState = currentSong ? (isPlaying ? 'playing' : 'paused') : 'none';
+
+    const syncPosition = () => {
+      if (!currentSong || !Number.isFinite(duration) || duration <= 0) {
+        media.setPositionState();
+        return;
+      }
+      const time = getPlaybackTime();
+      if (!Number.isFinite(time)) return;
+      media.setPositionState({
+        duration,
+        position: Math.max(0, Math.min(time, duration)),
+        playbackRate: embeddedPlayer.current ? 1 : audioRef.current?.playbackRate || 1,
+      });
+    };
+    const seekBackward = (event: MediaSessionActionDetails) => seekTo(getPlaybackTime() - (event.seekOffset ?? 10));
+    const seekForward = (event: MediaSessionActionDetails) => seekTo(getPlaybackTime() + (event.seekOffset ?? 10));
+    media.setActionHandler('seekto', event => {
+      if (event.seekTime !== undefined) seekTo(event.seekTime);
+    });
+    media.setActionHandler('seekbackward', seekBackward);
+    media.setActionHandler('seekforward', seekForward);
+    syncPosition();
+    const unsubscribe = playbackClock.subscribe(syncPosition);
+    return () => {
+      unsubscribe();
+      media.setActionHandler('seekto', null);
+      media.setActionHandler('seekbackward', null);
+      media.setActionHandler('seekforward', null);
+    };
+  }, [currentSong, duration, isPlaying, getPlaybackTime, playbackClock, seekTo]);
+
   const setVolume = useCallback((vol: number) => {
     const clamped = Math.max(0, Math.min(1, vol));
     volumeRef.current = clamped;

@@ -11,3 +11,5 @@ release-desktop/
 .npmrc
 *.pem
 *.key
+
+desktop/vendor/

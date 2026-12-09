@@ -1,6 +1,6 @@
 {
   "name": "haruna",
-  "version": "1.1.1",
+  "version": "1.1.2",
   "private": true,
   "type": "module",
   "license": "GPL-3.0-only",
@@ -8,9 +8,10 @@
     "dev": "vite",
     "build": "tsc && vite build",
     "preview": "vite preview",
-    "desktop:build": "tsc && vite build --mode desktop && esbuild desktop/main.ts --bundle --platform=node --format=cjs --external:electron --outfile=dist-desktop/main.cjs",
+    "desktop:build": "npm run desktop:prepare-island && tsc && vite build --mode desktop && esbuild desktop/main.ts --bundle --platform=node --format=cjs --external:electron --outfile=dist-desktop/main.cjs",
     "desktop:start": "npm run desktop:build && electron .",
-    "desktop:package": "npm run desktop:build && electron-builder --config desktop/electron-builder.yml --publish never"
+    "desktop:package": "npm run desktop:build && electron-builder --config desktop/electron-builder.yml --publish never",
+    "desktop:prepare-island": "node desktop/prepare-dynamic-rust.mjs"
   },
   "dependencies": {
     "lucide-react": "^0.511.0",

@@ -11,6 +11,11 @@ files:
   - dist/images/haruna-logo.png
   - LICENSE
   - NOTICE
+extraResources:
+  - from: desktop/vendor/dynamic-rust
+    to: dynamic-rust
+    filter:
+      - "**/*"
 win:
   icon: desktop/icon.ico
   artifactName: Haruna-Music-${version}-Windows-${arch}.${ext}

@@ -5,6 +5,7 @@ import { createReadStream } from 'node:fs';
 import { createServer } from 'node:http';
 import { extname, join } from 'node:path';
 import { handleMusicApi } from '../server/music-api';
+import { installDynamicIsland } from './dynamic-island';
 
 // Keep a stable origin so IndexedDB and local storage survive application updates.
 const address = '127.0.0.1';
@@ -85,7 +86,7 @@ function openWindow() {
     minWidth: 390,
     minHeight: 540,
     backgroundColor: '#111116',
-    autoHideMenuBar: true,
+    autoHideMenuBar: false,
     icon: join(webDir, 'images', 'haruna-logo.png'),
     webPreferences: { sandbox: true, contextIsolation: true, nodeIntegration: false },
   });
@@ -130,6 +131,9 @@ if (!app.requestSingleInstanceLock()) {
       dialog.showErrorBox('Haruna Music', `Không thể khởi động dịch vụ nhạc trên máy.\n${error.message}`);
       app.quit();
     });
-    server.listen(port, address, openWindow);
+    server.listen(port, address, () => {
+      openWindow();
+      installDynamicIsland();
+    });
   });
 }

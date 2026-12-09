@@ -2225,6 +2225,12 @@ body,
 @media (prefers-reduced-motion: reduce) {
   .island-line { animation: none; }
 }
+@media (max-width: 767px), (hover: none) and (pointer: coarse) {
+  .lyric-island { display: none; }
+  .mochy-main.has-lyric-island {
+    padding-top: max(16px, env(safe-area-inset-top));
+  }
+}
 .mini-player {border-radius:20px;}
 .mini-open .art-img,.mini-open .art-placeholder {border-radius:8px!important;}
 @media(max-width:699px){

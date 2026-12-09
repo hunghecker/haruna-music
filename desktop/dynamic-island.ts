@@ -15,6 +15,7 @@ export function installDynamicIsland() {
   let applyingLyrics = false;
   let stopping: Promise<void> = Promise.resolve();
   let quitting = false;
+  let lyricsRefreshTimer: ReturnType<typeof setTimeout> | undefined;
   try {
     const saved = JSON.parse(readFileSync(preferences, 'utf8'));
     enabled = saved.enabled !== false;
@@ -47,7 +48,7 @@ export function installDynamicIsland() {
       showLyrics: true,
       lyricsTransition: 'karaoke',
       lyricsIdleLines: 1,
-      lyricsDynamicWidth: true,
+      lyricsDynamicWidth: false,
       lyricsAlign: 'center',
       lyricsShowIcon: true,
       lyricsTransitionSpeed: 1,
@@ -58,7 +59,7 @@ export function installDynamicIsland() {
       ambientGlow: true,
     }, null, 2), 'utf8');
     renameSync(temporary, path);
-    lyricsPresetVersion = 1;
+    lyricsPresetVersion = 2;
     savePreferences();
   }
 
@@ -145,7 +146,11 @@ export function installDynamicIsland() {
     { role: 'windowMenu' },
   ]);
   Menu.setApplicationMenu(menu);
-  app.once('before-quit', () => { quitting = true; void stop(); });
+  app.once('before-quit', () => {
+    quitting = true;
+    clearTimeout(lyricsRefreshTimer);
+    void stop();
+  });
   if (lyricsPresetVersion < 1) {
     try {
       applyLyricsPreset();
@@ -153,5 +158,26 @@ export function installDynamicIsland() {
       dialog.showErrorBox('Lời bài hát', 'Không áp dụng được kiểu lời Liquid Glass. Bạn có thể thử lại trong menu Haruna.');
     }
   }
+  if (lyricsPresetVersion === 1) {
+    try {
+      const path = join(app.getPath('appData'), 'DynamicRust', 'config.json');
+      const config = JSON.parse(readFileSync(path, 'utf8'));
+      if (!config || typeof config !== 'object' || Array.isArray(config)) throw new Error('Invalid DynamicRust settings');
+      const temporary = path + '.haruna.tmp';
+      writeFileSync(temporary, JSON.stringify({ ...config, lyricsDynamicWidth: false }, null, 2), 'utf8');
+      renameSync(temporary, path);
+      lyricsPresetVersion = 2;
+      savePreferences();
+    } catch {
+      dialog.showErrorBox('Dynamic Island', 'Không cập nhật được chiều rộng thanh lời. Bạn có thể áp dụng lại kiểu lời trong menu Haruna.');
+    }
+  }
   if (enabled) start();
+  return () => {
+    clearTimeout(lyricsRefreshTimer);
+    lyricsRefreshTimer = setTimeout(() => {
+      if (!enabled || !child || quitting) return;
+      void stop().then(() => start());
+    }, 1500);
+  };
 }

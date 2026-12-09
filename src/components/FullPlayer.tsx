@@ -46,6 +46,8 @@ function formatTime(sec: number): string {
   return `${m}:${s.toString().padStart(2, '0')}`;
 }
 
+let islandLyricsRevision = 0;
+
 type PlayerTab = 'player' | 'lyrics' | 'queue';
 const extraStyles = new Set<PlayerStyle>(['video', 'timeline', 'lyrics', 'bedside', 'bedsideTiles']);
 
@@ -104,6 +106,25 @@ export const FullPlayer: React.FC = () => {
   const videoLyrics = karaoke?.source !== 'unison' && videoLyricsEntry?.song === currentSong ? videoLyricsEntry.result : null;
   const lyrics = videoLyrics ?? karaoke ?? (lyricsEntry?.song === currentSong ? lyricsEntry.result : null);
   const recordingDuration = Math.round(duration || currentSong?.duration || 0);
+  useEffect(() => {
+    if (import.meta.env.MODE !== 'desktop' || !currentSong) return;
+    const controller = new AbortController();
+    void fetch('/desktop/lyrics', {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({
+        revision: Date.now() * 1000 + ++islandLyricsRevision,
+        title: currentSong.title,
+        artist: currentSong.artist,
+        duration: duration || currentSong.duration || 0,
+        offset,
+        lines: (lyrics?.synced ?? []).map(line => ({ time: line.time, text: line.text })),
+      }),
+      signal: controller.signal,
+    }).catch(() => {});
+    return () => controller.abort();
+  }, [currentSong, duration, lyrics, offset]);
+
   const showLyrics = Boolean(currentSong);
   const pausedTime = isPlaying ? undefined : currentTime;
 

@@ -6,6 +6,7 @@ import { createServer } from 'node:http';
 import { extname, join } from 'node:path';
 import { handleMusicApi } from '../server/music-api';
 import { installDynamicIsland } from './dynamic-island';
+import { createLyricsSync } from './lyrics-sync';
 
 // Keep a stable origin so IndexedDB and local storage survive application updates.
 const address = '127.0.0.1';
@@ -35,6 +36,9 @@ const contentPolicy = [
 
 dns.setDefaultResultOrder('ipv4first');
 
+let refreshIslandLyrics = () => {};
+const syncLyrics = createLyricsSync(app.getPath('appData'), () => refreshIslandLyrics());
+
 const server = createServer((req, res) => {
   if (req.headers.host !== `${address}:${port}` || req.headers['x-haruna-desktop'] !== token) {
     res.writeHead(403).end();
@@ -42,6 +46,10 @@ const server = createServer((req, res) => {
   }
 
   const pathname = new URL(req.url || '/', origin).pathname;
+  if (pathname === '/desktop/lyrics') {
+    void syncLyrics(req, res);
+    return;
+  }
   if (pathname.startsWith('/api/')) {
     // Never allow renderer-controlled upstream server addresses in the desktop app.
     void handleMusicApi(req, res).catch(() => {
@@ -133,7 +141,7 @@ if (!app.requestSingleInstanceLock()) {
     });
     server.listen(port, address, () => {
       openWindow();
-      installDynamicIsland();
+      refreshIslandLyrics = installDynamicIsland() ?? (() => {});
     });
   });
 }

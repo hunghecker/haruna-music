@@ -28,7 +28,7 @@ import { fetchLyrics, parseLrc } from '../services/innertube';
 import { fetchKaraokeLyrics } from '../services/karaoke';
 import { fetchVideoAlignedLyrics } from '../services/videoLyrics';
 import { getLyricOffset, saveLyricOffset } from '../services/storage';
-import type { LyricLine, LyricsResult, PlayerStyle } from '../types/music';
+import type { LyricsResult, PlayerStyle } from '../types/music';
 import { ArtworkThumb } from './MochyIcons';
 import { PlaybackTools } from './PlaybackTools';
 import { PlayerStudio } from './PlayerStudio';
@@ -36,6 +36,8 @@ import { PlayerQueue } from './PlayerQueue';
 import { SongCarousel, useSongCarousel, useSongSwipe } from './SongCarousel';
 import { ExtraPlayerStyle } from './MorePlayerStyles';
 import { PosterSeek } from './PosterSeek';
+import { TimedWords } from './TimedWords';
+import { LyricIsland } from './LyricIsland';
 
 function formatTime(sec: number): string {
   if (!Number.isFinite(sec) || sec < 0) return '0:00';
@@ -46,42 +48,6 @@ function formatTime(sec: number): string {
 
 type PlayerTab = 'player' | 'lyrics' | 'queue';
 const extraStyles = new Set<PlayerStyle>(['video', 'timeline', 'lyrics', 'bedside', 'bedsideTiles']);
-
-function TimedWords({ line, time, offset }: { line: LyricLine; time: number; offset: number }) {
-  const { isPlaying, getPlaybackTime } = usePlayer();
-  const container = useRef<HTMLSpanElement>(null);
-  const pausedTime = isPlaying ? undefined : time;
-  useEffect(() => {
-    const spans = container.current?.querySelectorAll<HTMLElement>('.timed-word');
-    if (!spans || !line.words) return;
-    const words = line.words;
-    let frame = 0;
-    let nextPaint = 0;
-    const lastProgress: number[] = [];
-    function paint(timestamp: number) {
-      if (isPlaying) frame = requestAnimationFrame(paint);
-      if (import.meta.env.MODE === 'desktop' && timestamp < nextPaint) return;
-      nextPaint = timestamp + 30;
-      const position = getPlaybackTime() - offset / 1000;
-      words.forEach((word, i) => {
-        const progress = Math.max(0, Math.min(1, (position - word.start) / (word.end - word.start)));
-        if (progress === lastProgress[i]) return;
-        lastProgress[i] = progress;
-        const element = spans![i];
-        element.style.setProperty('--lyric-progress', progress * 100 + '%');
-        element.toggleAttribute('data-singing', position >= word.start && position < word.end);
-      });
-    }
-    paint(performance.now());
-    return () => cancelAnimationFrame(frame);
-  }, [line, offset, isPlaying, getPlaybackTime, pausedTime]);
-  let cursor = 0;
-  return <span ref={container}>{line.words?.map(word => {
-    const gap = line.text.slice(cursor, word.from);
-    cursor = word.to;
-    return <React.Fragment key={word.from}>{gap}<span className="timed-word lyric-sweep">{line.text.slice(word.from, word.to)}</span></React.Fragment>;
-  })}{line.text.slice(cursor)}</span>;
-}
 
 export const FullPlayer: React.FC = () => {
   const {
@@ -117,7 +83,7 @@ export const FullPlayer: React.FC = () => {
   } = usePlayer();
 
   const [tab, setTab] = useState<PlayerTab>('player');
-  const currentTime = usePlaybackTime(isPlayerOpen && tab !== 'queue');
+  const currentTime = usePlaybackTime(Boolean(currentSong) && ((isPlayerOpen && tab !== 'queue') || !isPlaying));
   const [showEq, setShowEq] = useState(false);
   const [showStylePicker, setShowStylePicker] = useState(false);
   const [showTools, setShowTools] = useState(false);
@@ -138,7 +104,7 @@ export const FullPlayer: React.FC = () => {
   const videoLyrics = karaoke?.source !== 'unison' && videoLyricsEntry?.song === currentSong ? videoLyricsEntry.result : null;
   const lyrics = videoLyrics ?? karaoke ?? (lyricsEntry?.song === currentSong ? lyricsEntry.result : null);
   const recordingDuration = Math.round(duration || currentSong?.duration || 0);
-  const showLyrics = isPlayerOpen && tab !== 'queue';
+  const showLyrics = Boolean(currentSong);
   const pausedTime = isPlaying ? undefined : currentTime;
 
   useEffect(() => {
@@ -213,7 +179,10 @@ export const FullPlayer: React.FC = () => {
     }
   }, [activeLyricIdx, tab, isPlayerOpen, showStylePicker, followsLyrics, songId]);
 
-  if (!isPlayerOpen || !currentSong) return null;
+  if (!currentSong) return null;
+  if (!isPlayerOpen) return <LyricIsland
+    line={lyrics?.synced[activeLyricIdx]} nextLine={lyrics?.synced[activeLyricIdx + 1]} offset={offset}
+  />;
 
   const changeOffset = (milliseconds: number) => {
     const value = Math.max(-5000, Math.min(5000, milliseconds));

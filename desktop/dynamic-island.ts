@@ -1,6 +1,6 @@
 import { app, dialog, Menu, shell } from 'electron';
 import { spawn, type ChildProcess } from 'node:child_process';
-import { existsSync, readFileSync, writeFileSync } from 'node:fs';
+import { existsSync, mkdirSync, readFileSync, renameSync, writeFileSync } from 'node:fs';
 import { join } from 'node:path';
 
 export function installDynamicIsland() {
@@ -11,17 +11,88 @@ export function installDynamicIsland() {
     : join(app.getAppPath(), 'desktop', 'vendor', 'dynamic-rust');
   let enabled = true;
   let child: ChildProcess | null = null;
+  let lyricsPresetVersion = 0;
+  let applyingLyrics = false;
+  let stopping: Promise<void> = Promise.resolve();
+  let quitting = false;
   try {
-    enabled = JSON.parse(readFileSync(preferences, 'utf8')).enabled !== false;
+    const saved = JSON.parse(readFileSync(preferences, 'utf8'));
+    enabled = saved.enabled !== false;
+    lyricsPresetVersion = saved.lyricsPresetVersion ?? 0;
   } catch {}
 
-  function stop() {
-    if (child && child.exitCode === null) child.kill();
-    child = null;
+  function savePreferences() {
+    const temporary = preferences + '.tmp';
+    writeFileSync(temporary, JSON.stringify({ enabled, lyricsPresetVersion }), 'utf8');
+    renameSync(temporary, preferences);
   }
 
-  function start() {
-    if (child) return;
+  function applyLyricsPreset() {
+    const folder = join(app.getPath('appData'), 'DynamicRust');
+    const path = join(folder, 'config.json');
+    let config: Record<string, unknown> = {};
+    if (existsSync(path)) {
+      const original = readFileSync(path, 'utf8');
+      config = JSON.parse(original);
+      if (!config || typeof config !== 'object' || Array.isArray(config)) {
+        throw new Error('Invalid DynamicRust settings');
+      }
+      const backup = join(folder, 'config.before-haruna-lyrics.json');
+      if (!existsSync(backup)) writeFileSync(backup, original, 'utf8');
+    }
+    mkdirSync(folder, { recursive: true });
+    const temporary = path + '.haruna.tmp';
+    writeFileSync(temporary, JSON.stringify({
+      ...config,
+      showLyrics: true,
+      lyricsTransition: 'karaoke',
+      lyricsIdleLines: 1,
+      lyricsDynamicWidth: true,
+      lyricsAlign: 'center',
+      lyricsShowIcon: true,
+      lyricsTransitionSpeed: 1,
+      glassPreset: 'liquid',
+      glassOpacity: 0.46,
+      specularIntensity: 0.86,
+      shadowIntensity: 0.45,
+      ambientGlow: true,
+    }, null, 2), 'utf8');
+    renameSync(temporary, path);
+    lyricsPresetVersion = 1;
+    savePreferences();
+  }
+
+  function stop() {
+    const running = child;
+    child = null;
+    if (!running || running.exitCode !== null) return stopping;
+    stopping = new Promise<void>(resolve => {
+      running.once('exit', () => resolve());
+      if (!running.kill()) resolve();
+    });
+    return stopping;
+  }
+
+  async function enableLyrics() {
+    if (applyingLyrics) return;
+    applyingLyrics = true;
+    try {
+      await stop();
+      applyLyricsPreset();
+      enabled = true;
+      savePreferences();
+      menu.getMenuItemById('dynamic-island')!.checked = true;
+      await start();
+    } catch {
+      dialog.showErrorBox('Lời bài hát', 'Không cập nhật được cấu hình DynamicRust. Hãy kiểm tra quyền ghi vào thư mục DynamicRust trong AppData.');
+    } finally {
+      applyingLyrics = false;
+    }
+  }
+
+  async function start() {
+    await stopping;
+    if (quitting || child) return;
     const executable = join(directory, 'DynamicRust.exe');
     if (!existsSync(executable)) {
       dialog.showErrorBox('Dynamic Island', 'Thiếu DynamicRust.exe. Hãy chạy npm run desktop:prepare-island hoặc cài lại bản Haruna có Dynamic Island.');
@@ -49,18 +120,19 @@ export function installDynamicIsland() {
           type: 'checkbox',
           checked: enabled,
           accelerator: 'Control+Shift+D',
-          click: item => {
+          click: async item => {
             enabled = item.checked;
             try {
-              writeFileSync(preferences, JSON.stringify({ enabled }), 'utf8');
+              savePreferences();
             } catch {
               dialog.showErrorBox('Dynamic Island', 'Không lưu được cài đặt Dynamic Island.');
             }
             if (enabled) start();
-            else stop();
+            else await stop();
           },
         },
         { label: 'Hiện Dynamic Island', click: start },
+        { label: 'Áp dụng lời karaoke Liquid Glass', click: enableLyrics },
         {
           label: 'DynamicRust — AndrewQng',
           click: () => { void shell.openExternal('https://github.com/AndrewQng/DynamicRust'); },
@@ -73,6 +145,13 @@ export function installDynamicIsland() {
     { role: 'windowMenu' },
   ]);
   Menu.setApplicationMenu(menu);
-  app.once('before-quit', stop);
+  app.once('before-quit', () => { quitting = true; void stop(); });
+  if (lyricsPresetVersion < 1) {
+    try {
+      applyLyricsPreset();
+    } catch {
+      dialog.showErrorBox('Lời bài hát', 'Không áp dụng được kiểu lời Liquid Glass. Bạn có thể thử lại trong menu Haruna.');
+    }
+  }
   if (enabled) start();
 }

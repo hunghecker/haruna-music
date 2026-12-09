@@ -2151,6 +2151,80 @@ body,
 .studio footer button {background:#27272a;border-radius:99px;flex:1;padding:13px;font-weight:700;}
 .studio-adjust {padding-block:10px;font-size:13px;}
 .studio-preview .art-img,.full-player .fp-main .art-img {filter:brightness(var(--cover-tone,1));}
+.mochy-main.has-lyric-island {
+  padding-top: calc(92px + env(safe-area-inset-top));
+}
+.lyric-island {
+  position: fixed;
+  top: calc(12px + env(safe-area-inset-top));
+  left: 50%;
+  transform: translateX(-50%);
+  z-index: 45;
+  width: min(520px, calc(100% - 32px));
+  min-height: 64px;
+  display: flex;
+  align-items: center;
+  gap: 4px;
+  padding: 7px 10px;
+  color: var(--text);
+  background:
+    linear-gradient(145deg, rgba(255,255,255,.12), transparent 45%, rgba(255,255,255,.04)),
+    linear-gradient(110deg, color-mix(in srgb, var(--island-accent) 20%, transparent), transparent),
+    var(--glass-bg);
+  border: 1px solid color-mix(in srgb, var(--text) 18%, transparent);
+  box-shadow: inset 0 1px 0 rgba(255,255,255,.22), inset 0 -1px 0 rgba(255,255,255,.04), 0 12px 32px rgba(0,0,0,.24);
+}
+.island-open {
+  display: flex;
+  align-items: center;
+  gap: 12px;
+  flex: 1;
+  min-width: 0;
+  min-height: 48px;
+  padding: 0 4px;
+  border: 0;
+  border-radius: 999px;
+  background: transparent;
+  color: inherit;
+  text-align: left;
+  cursor: pointer;
+  font: inherit;
+}
+.island-open > .art-img, .island-open > .art-placeholder { flex-shrink: 0; }
+.island-content { display: block; flex: 1; min-width: 0; }
+.island-caption {
+  display: block;
+  overflow: hidden;
+  white-space: nowrap;
+  text-overflow: ellipsis;
+  color: var(--secondary);
+  font-size: 11px;
+  line-height: 1.5;
+}
+.island-lyric {
+  display: block;
+  position: relative;
+  overflow: hidden;
+  white-space: nowrap;
+  font-size: 14px;
+  font-weight: 650;
+  line-height: 1.8;
+  mask-image: linear-gradient(to right, #000 94%, transparent);
+}
+.island-line { display: inline-block; animation: island-line-in 280ms ease-out; }
+.island-fallback { color: var(--text); }
+.island-play { flex-shrink: 0; width: 44px; height: 44px; }
+.island-open:focus-visible, .island-play:focus-visible { outline: 2px solid var(--text); outline-offset: 2px; }
+.lyric-island .lyric-sweep {
+  background-image: linear-gradient(90deg, var(--text) var(--lyric-progress, 0%), color-mix(in srgb, var(--text) 45%, transparent) var(--lyric-progress, 0%));
+}
+@keyframes island-line-in {
+  from { opacity: 0; transform: translateY(6px); }
+  to { opacity: 1; transform: translateY(0); }
+}
+@media (prefers-reduced-motion: reduce) {
+  .island-line { animation: none; }
+}
 .mini-player {border-radius:20px;}
 .mini-open .art-img,.mini-open .art-placeholder {border-radius:8px!important;}
 @media(max-width:699px){

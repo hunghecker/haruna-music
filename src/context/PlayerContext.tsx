@@ -17,7 +17,6 @@ import {
 import type { AppSettings, ListeningStats, RepeatMode, Song, UserPlaylist } from '../types/music';
 import { YouTubePlayback, type YouTubePlayer } from '../components/YouTubePlayback';
 import { recordRecapListening } from '../services/recap';
-import { isRustDesktop, useNativeMedia } from '../services/nativeDesktop';
 
 export const EQ_FREQUENCIES = [60, 230, 910, 3600, 14000] as const;
 export const EQ_PRESETS: Array<{ name: string; gains: [number, number, number, number, number] }> = [
@@ -458,7 +457,7 @@ export const PlayerProvider: React.FC<{ children: React.ReactNode }> = ({ childr
       setStreamError(null);
       setPlayerOpen(false);
       if (sleepTimerRef.current?.mode === 'track') setSleepTimer(null);
-      if (!isRustDesktop() && 'mediaSession' in navigator) navigator.mediaSession.metadata = null;
+      if ('mediaSession' in navigator) navigator.mediaSession.metadata = null;
       return;
     }
 
@@ -478,7 +477,7 @@ export const PlayerProvider: React.FC<{ children: React.ReactNode }> = ({ childr
     setHistory(addToPlayHistory(currentSong));
     setStats(incrementPlayCount());
 
-    if (!isRustDesktop() && 'mediaSession' in navigator) {
+    if ('mediaSession' in navigator) {
       navigator.mediaSession.metadata = new MediaMetadata({
         title: currentSong.title,
         artist: currentSong.artist,
@@ -729,7 +728,7 @@ export const PlayerProvider: React.FC<{ children: React.ReactNode }> = ({ childr
     const elements = decks.current;
     elements.forEach(element => element.addEventListener('ended', onEnded));
 
-    if (!isRustDesktop() && 'mediaSession' in navigator) {
+    if ('mediaSession' in navigator) {
       navigator.mediaSession.setActionHandler('play', () => {
         blockAutoplayRef.current = false;
         if (embeddedPlayer.current) {
@@ -868,10 +867,8 @@ export const PlayerProvider: React.FC<{ children: React.ReactNode }> = ({ childr
     setCurrentTime(position);
   }, [cancelCrossfade, setCurrentTime]);
 
-  useNativeMedia(currentSong, isPlaying, duration, getPlaybackTime, togglePlay, nextTrack, prevTrack, seekTo);
-
   useEffect(() => {
-    if (isRustDesktop() || import.meta.env.MODE !== 'desktop' || !('mediaSession' in navigator)) return;
+    if (import.meta.env.MODE !== 'desktop' || !('mediaSession' in navigator)) return;
     const media = navigator.mediaSession;
     media.playbackState = currentSong ? (isPlaying ? 'playing' : 'paused') : 'none';
 

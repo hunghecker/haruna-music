@@ -1,16 +1,16 @@
-# Haruna-music-rust
+# Haruna Music
 
 Bản desktop Windows của Haruna Music, dùng **Tauri + Rust** và giữ giao diện React hiện tại. Phần cửa sổ desktop, API nhạc, luồng âm thanh, Windows Media Session và cầu nối lời Dynamic Island chạy bằng Rust. Bản đóng gói không chạy Electron hay Node.js.
 
-[Tải bản Windows mới nhất](https://github.com/hunghecker/Haruna-music-rust/releases) · [Hướng dẫn kỹ thuật](README-RUST.md) · [Dự án Haruna gốc](https://github.com/hunghecker/haruna-music)
+[Tải bản Windows mới nhất](https://github.com/hunghecker/haruna-music/releases) · [Hướng dẫn kỹ thuật](README-RUST.md)
 
 ## Chạy và build trên Windows
 
 Cần Node.js, Rust stable MSVC, Visual Studio với workload Desktop development with C++/Windows SDK và WebView2 Runtime. Mở lại PowerShell sau khi cài Rust.
 
 ```powershell
-git clone https://github.com/hunghecker/Haruna-music-rust.git
-cd Haruna-music-rust
+git clone https://github.com/hunghecker/haruna-music.git
+cd haruna-music
 npm ci
 npm run rust:dev
 # Build bộ cài Windows:

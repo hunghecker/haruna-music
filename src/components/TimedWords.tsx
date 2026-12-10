@@ -5,19 +5,23 @@ import type { LyricLine } from '../types/music';
 export function TimedWords({ line, time, offset, followActiveWord = false }: {
   line: LyricLine; time: number; offset: number; followActiveWord?: boolean;
 }) {
-  const { isPlaying, getPlaybackTime } = usePlayer();
+  const { isPlaying, getPlaybackTime, isPlayerOpen } = usePlayer();
   const container = useRef<HTMLSpanElement>(null);
   const pausedTime = isPlaying ? undefined : time;
   useEffect(() => {
-    const spans = container.current?.querySelectorAll<HTMLElement>('.timed-word');
-    if (!spans || !line.words) return;
+    const node = container.current;
+    const spans = node?.querySelectorAll<HTMLElement>('.timed-word');
+    if (!node || !spans || !line.words || (!followActiveWord && !isPlayerOpen)) return;
     const words = line.words;
     let frame = 0;
     let nextPaint = 0;
+    let visible = false;
     const lastProgress: number[] = [];
     let followedWord = -1;
     const reducedMotion = window.matchMedia('(prefers-reduced-motion: reduce)').matches;
     function paint(timestamp: number) {
+      frame = 0;
+      if (!visible || document.hidden) return;
       if (isPlaying) frame = requestAnimationFrame(paint);
       if (import.meta.env.MODE === 'desktop' && timestamp < nextPaint) return;
       nextPaint = timestamp + 30;
@@ -39,9 +43,24 @@ export function TimedWords({ line, time, offset, followActiveWord = false }: {
         }
       });
     }
-    paint(performance.now());
-    return () => cancelAnimationFrame(frame);
-  }, [line, offset, isPlaying, getPlaybackTime, pausedTime, followActiveWord]);
+    const syncVisibility = () => {
+      cancelAnimationFrame(frame);
+      frame = 0;
+      nextPaint = 0;
+      if (visible && !document.hidden) paint(performance.now());
+    };
+    const observer = new IntersectionObserver(entries => {
+      visible = entries.some(entry => entry.isIntersecting);
+      syncVisibility();
+    });
+    observer.observe(node);
+    document.addEventListener('visibilitychange', syncVisibility);
+    return () => {
+      observer.disconnect();
+      document.removeEventListener('visibilitychange', syncVisibility);
+      cancelAnimationFrame(frame);
+    };
+  }, [line, offset, isPlaying, getPlaybackTime, pausedTime, followActiveWord, isPlayerOpen]);
   let cursor = 0;
   return <span ref={container}>{line.words?.map(word => {
     const gap = line.text.slice(cursor, word.from);

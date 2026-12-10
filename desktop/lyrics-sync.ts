@@ -12,7 +12,7 @@ interface LyricsMessage {
   lines: { time: number; text: string }[];
 }
 
-// Adapter for the pinned DynamicRust v1.7.1 disk-cache schema (version 9).
+// Adapter for the pinned DynamicRust v1.7.3 disk-cache schema (version 9).
 export function createLyricsSync(appData: string, refresh: () => void) {
   let latestRevision = -1;
   let pending = Promise.resolve();

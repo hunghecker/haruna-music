@@ -1,3 +1,4 @@
+import { apiFetch } from './apiUrl';
 import { fetchBrowseDetail, searchMusic } from './innertube';
 import type { Song } from '../types/music';
 
@@ -120,7 +121,7 @@ async function findCatalogTrack(track: CatalogTrack, title: string, albumTracks:
 
 export async function fetchSpotifyVietnamChart(signal: AbortSignal): Promise<CatalogTrack[]> {
   const id = SPOTIFY_VIETNAM_CHART.split(':').at(-1);
-  const response = await fetch(`/api/spotify-album.php?id=${id}&type=playlist`, {
+  const response = await apiFetch(`/api/spotify-album.php?id=${id}&type=playlist`, {
     cache: 'no-store',
     signal: AbortSignal.any([signal, AbortSignal.timeout(15000)]),
   });
@@ -144,7 +145,7 @@ export async function matchSpotifyChartTracks(tracks: CatalogTrack[], signal: Ab
 async function readCatalogCollection(endpoint: string, sourceUrl: string, provider: 'Spotify' | 'Apple Music',
   type: CollectionType, onProgress?: ImportProgress): Promise<ImportedAlbum> {
   const apple = provider === 'Apple Music';
-  const response = await fetch(endpoint, { signal: AbortSignal.timeout(15000) });
+  const response = await apiFetch(endpoint, { signal: AbortSignal.timeout(15000) });
   if (!response.ok) throw new Error(`Chưa đọc được danh sách ${provider}. Hãy kiểm tra liên kết và quyền chia sẻ.`);
 
   const album: { title: string; tracks: CatalogTrack[] } = await response.json();

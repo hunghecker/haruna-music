@@ -1,3 +1,4 @@
+import { apiFetch } from '../services/apiUrl';
 import React, { useRef, useState } from 'react';
 import { ChevronLeft, CheckCircle2, Download, ExternalLink, Server, Upload } from 'lucide-react';
 import { HarunaLogo } from '../components/MochyIcons';
@@ -14,7 +15,7 @@ export const SettingsScreen: React.FC<{ onBack: () => void }> = ({ onBack }) => 
   const testApi = async () => {
     setHealthStatus('Checking /api/health.php...');
     try {
-      const res = await fetch('/api/health.php');
+      const res = await apiFetch('/api/health.php');
       if (!res.ok) throw new Error(`HTTP ${res.status}`);
       const json = await res.json();
       setHealthStatus(`Connected (${json.service}, ${json.php ? `PHP ${json.php}` : `Node ${json.node}`})`);

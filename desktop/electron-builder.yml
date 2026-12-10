@@ -11,12 +11,12 @@ files:
   - dist/images/haruna-logo.png
   - LICENSE
   - NOTICE
-extraResources:
-  - from: desktop/vendor/dynamic-rust
-    to: dynamic-rust
-    filter:
-      - "**/*"
 win:
+  extraResources:
+    - from: desktop/vendor/dynamic-rust
+      to: dynamic-rust
+      filter:
+        - "**/*"
   icon: desktop/icon.ico
   artifactName: Haruna-Music-${version}-Windows-${arch}.${ext}
   target:
@@ -34,3 +34,11 @@ nsis:
   createDesktopShortcut: true
   createStartMenuShortcut: true
   shortcutName: Haruna Music
+
+mac:
+  category: public.app-category.music
+  artifactName: Haruna-Music-${version}-macOS-${arch}.${ext}
+  identity: null
+  target:
+    - target: dmg
+    - target: zip

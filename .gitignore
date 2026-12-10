@@ -13,3 +13,7 @@ release-desktop/
 *.key
 
 desktop/vendor/
+
+android/
+ios/
+release-mobile/

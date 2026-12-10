@@ -96,27 +96,43 @@ async function recordingFingerprint(url: string, signal: AbortSignal) {
     return null;
   }
   const reader = response.body.getReader();
-  const chunks: Uint8Array[] = [];
+  let buffer = new Uint8Array(declared > 0 ? declared : 256 * 1024);
   let bytes = 0;
   for (;;) {
     const { value, done } = await reader.read();
     if (done) break;
+    if (signal.aborted || bytes + value.length > MAX_BYTES) { await reader.cancel(); return null; }
+    if (bytes + value.length > buffer.length) {
+      const grown = new Uint8Array(Math.min(MAX_BYTES, Math.max(buffer.length * 2, bytes + value.length)));
+      grown.set(buffer.subarray(0, bytes));
+      buffer = grown;
+    }
+    buffer.set(value, bytes);
     bytes += value.length;
-    if (bytes > MAX_BYTES) { await reader.cancel(); return null; }
-    chunks.push(value);
   }
-  const buffer = new Uint8Array(bytes);
-  let position = 0;
-  for (const chunk of chunks) { buffer.set(chunk, position); position += chunk.length; }
+  reader.releaseLock();
+  if (signal.aborted) return null;
+  const encoded = buffer.byteLength === bytes ? buffer.buffer : buffer.slice(0, bytes).buffer;
   const context = new OfflineAudioContext(1, 1, ALIGNMENT_RATE);
-  const decoded = await context.decodeAudioData(buffer.buffer);
+  const decoded = await context.decodeAudioData(encoded);
   if (signal.aborted || decoded.duration > 8 * 60) return null;
   return audioFingerprint(decoded.getChannelData(0), decoded.numberOfChannels > 1 ? decoded.getChannelData(1) : undefined);
 }
 
-export async function alignRecordings(albumUrl: string, videoUrl: string, signal: AbortSignal) {
-  const [album, video] = await Promise.all([recordingFingerprint(albumUrl, signal), recordingFingerprint(videoUrl, signal)]);
-  return album && video && !signal.aborted ? findRecordingShift(album, video) : null;
+// OfflineAudioContext decoding cannot be cancelled. Serialize work across song
+// changes too, so abandoned decodes cannot pile up when skipping tracks quickly.
+let alignmentWork: Promise<unknown> = Promise.resolve();
+export function alignRecordings(albumUrl: string, videoUrl: string, signal: AbortSignal): Promise<number | null> {
+  const run = async () => {
+    if (signal.aborted) return null;
+    const album = await recordingFingerprint(albumUrl, signal);
+    if (!album || signal.aborted) return null;
+    const video = await recordingFingerprint(videoUrl, signal);
+    return video && !signal.aborted ? findRecordingShift(album, video) : null;
+  };
+  const result = alignmentWork.then(run, run);
+  alignmentWork = result.then(() => undefined, () => undefined);
+  return result;
 }
 
 export function moveLyrics(lines: LyricLine[], offsetMs: number): LyricLine[] {

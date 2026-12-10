@@ -41,3 +41,9 @@ Vite chạy frontend và API Node cục bộ. Trên Windows x64, chạy `npm run
 ## Giấy phép
 
 Phát hành theo [GPL-3.0](LICENSE).
+
+### Dynamic Island và tài nguyên (1.1.5)
+
+Bản Windows tích hợp DynamicRust v1.7.3 chính thức, kiểm tra SHA-256 khi chuẩn bị tài nguyên và tải lại source/LICENSE/NOTICE theo đúng phiên bản. Preset đặt `memoryMode=ultra-low`, giới hạn tối đa 60 FPS và giữ mức thấp hơn nếu đã chọn; không thay đổi vị trí hay offset lời hiện có.
+
+Karaoke ngừng cập nhật khi phần giao diện bị ẩn. Căn lời MV chỉ giải mã một bản âm thanh tại một thời điểm, kể cả khi chuyển bài nhanh, và không giữ các chunk nén sau khi ghép dữ liệu. Giảm đỉnh cấp phát không đồng nghĩa tổng RAM sẽ luôn giảm ở mọi trạng thái; cần đo cả cây tiến trình Haruna và Island. Chạy `npm run desktop:test` để kiểm tra các giới hạn tài nguyên này.

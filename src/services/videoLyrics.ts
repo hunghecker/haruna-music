@@ -6,7 +6,8 @@ import { alignRecordings, findAlbumVersion, moveLyrics } from './lyricAlignment'
 export async function fetchVideoAlignedLyrics(video: Song, signal: AbortSignal): Promise<LyricsResult | null> {
   const { songs } = await searchMusic(`${video.title} ${video.artist}`, 'songs', signal);
   const album = findAlbumVersion(video, songs);
-  if (!album?.duration || !video.duration || Math.abs(album.duration - video.duration) < 2) return null;
+  if (!album?.duration || !video.duration || album.duration > 480 || video.duration > 480
+    || Math.abs(album.duration - video.duration) < 2) return null;
 
   const recording = alignRecordings(getStreamUrl(album.id), getStreamUrl(video.id), signal).catch(() => null);
   const base = fetchLyrics(album, signal).catch(() => null);

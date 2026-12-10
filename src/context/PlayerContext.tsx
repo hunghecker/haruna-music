@@ -1,3 +1,4 @@
+import { isAudioStream } from '../services/apiUrl';
 import React, { createContext, useCallback, useContext, useEffect, useRef, useState, useSyncExternalStore } from 'react';
 import { fetchRadioQueue, getStreamUrl } from '../services/innertube';
 import {
@@ -265,13 +266,13 @@ export const PlayerProvider: React.FC<{ children: React.ReactNode }> = ({ childr
       const onError = onlyActive(() => {
         if (!audio.hasAttribute('src')) return;
         cancelCrossfade();
-        const isOnline = audio.getAttribute('src')?.startsWith('/api/stream.php?');
+        const isOnline = isAudioStream(audio.src);
         if (isOnline && !blockAutoplayRef.current && !streamRetryRef.current.attempted) {
           reloadStream();
           return;
         }
         const id = isOnline ? new URL(audio.src).searchParams.get('id') : null;
-        if (['vercel', 'desktop'].includes(import.meta.env.MODE) && id && /^[\w-]{11}$/.test(id)) {
+        if (['vercel', 'desktop', 'mobile'].includes(import.meta.env.MODE) && id && /^[\w-]{11}$/.test(id)) {
           const start = streamRetryRef.current.resumeAt ?? lastPlaybackTime.current;
           audio.pause();
           audio.removeAttribute('src');
@@ -295,7 +296,7 @@ export const PlayerProvider: React.FC<{ children: React.ReactNode }> = ({ childr
         setStreamError(null);
         setIsLoading(true);
         setIsPlaying(false);
-        audio.setAttribute('src', src.pathname + src.search);
+        audio.setAttribute('src', src.href);
         audio.play().catch(() => setIsLoading(false));
       };
 

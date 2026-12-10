@@ -1,3 +1,4 @@
+import { islandPerformance } from './island-performance';
 import { app, dialog, Menu, shell } from 'electron';
 import { spawn, type ChildProcess } from 'node:child_process';
 import { existsSync, mkdirSync, readFileSync, renameSync, writeFileSync } from 'node:fs';
@@ -57,9 +58,10 @@ export function installDynamicIsland() {
       specularIntensity: 0.86,
       shadowIntensity: 0.45,
       ambientGlow: true,
+      ...islandPerformance(config),
     }, null, 2), 'utf8');
     renameSync(temporary, path);
-    lyricsPresetVersion = 2;
+    lyricsPresetVersion = 3;
     savePreferences();
   }
 
@@ -164,12 +166,26 @@ export function installDynamicIsland() {
       const config = JSON.parse(readFileSync(path, 'utf8'));
       if (!config || typeof config !== 'object' || Array.isArray(config)) throw new Error('Invalid DynamicRust settings');
       const temporary = path + '.haruna.tmp';
-      writeFileSync(temporary, JSON.stringify({ ...config, lyricsDynamicWidth: false }, null, 2), 'utf8');
+      writeFileSync(temporary, JSON.stringify({ ...config, lyricsDynamicWidth: false, ...islandPerformance(config) }, null, 2), 'utf8');
       renameSync(temporary, path);
-      lyricsPresetVersion = 2;
+      lyricsPresetVersion = 3;
       savePreferences();
     } catch {
       dialog.showErrorBox('Dynamic Island', 'Không cập nhật được chiều rộng thanh lời. Bạn có thể áp dụng lại kiểu lời trong menu Haruna.');
+    }
+  }
+  if (lyricsPresetVersion === 2) {
+    try {
+      const path = join(app.getPath('appData'), 'DynamicRust', 'config.json');
+      const config = JSON.parse(readFileSync(path, 'utf8'));
+      if (!config || typeof config !== 'object' || Array.isArray(config)) throw new Error('Invalid DynamicRust settings');
+      const temporary = path + '.haruna.tmp';
+      writeFileSync(temporary, JSON.stringify({ ...config, ...islandPerformance(config) }, null, 2), 'utf8');
+      renameSync(temporary, path);
+      lyricsPresetVersion = 3;
+      savePreferences();
+    } catch {
+      dialog.showErrorBox('Dynamic Island', 'Không áp dụng được cấu hình tiết kiệm bộ nhớ. Bạn có thể thử lại trong menu Haruna.');
     }
   }
   if (enabled) start();

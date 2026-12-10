@@ -1,3 +1,4 @@
+import { apiFetch } from './apiUrl';
 import type { LyricLine, LyricsResult, Song } from '../types/music';
 
 type TimedPiece = { text: string; start: number; end?: number };
@@ -105,7 +106,7 @@ export async function fetchKaraokeLyrics(song: Song, signal: AbortSignal, parseL
   const query = new URLSearchParams({ timing: 'words', id: song.id, title: song.title, artist: song.artist });
   if (song.duration) query.set('duration', String(Math.round(song.duration)));
   if (song.album) query.set('album', song.album);
-  const response = await fetch(`/api/lyrics.php?${query}`, { signal });
+  const response = await apiFetch(`/api/lyrics.php?${query}`, { signal });
   if (!response.ok) return null;
   const data = await response.json();
   for (const candidate of Array.isArray(data?.results) ? data.results : []) {

@@ -11,7 +11,7 @@ This software is free and open-source under GPL-3.0.
 
 Dynamic Island integration
 ================================
-The Windows distribution bundles the unmodified DynamicRust v1.7.1 companion
+The Windows distribution bundles the unmodified DynamicRust v1.7.3 companion
 by AndrewNg (AndrewQng), licensed GPL-3.0-only.
 https://github.com/AndrewQng/DynamicRust
 Its LICENSE, NOTICE and corresponding source archive are included in

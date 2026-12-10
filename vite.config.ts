@@ -32,7 +32,7 @@ function bundledPublicAssets(): Plugin {
 }
 
 export default defineConfig(({ mode }) => {
-  const bundlePublic = mode === 'vercel' || mode === 'desktop';
+  const bundlePublic = mode === 'vercel' || mode === 'desktop' || mode === 'mobile';
   return {
     plugins: [react(), localApi(), ...(bundlePublic ? [bundledPublicAssets()] : [])],
     build: { outDir: 'dist', emptyOutDir: true, copyPublicDir: !bundlePublic },

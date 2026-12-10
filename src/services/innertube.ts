@@ -1,3 +1,4 @@
+import { apiFetch, apiUrl } from './apiUrl';
 import type { AlbumItem, HomeSection, LyricLine, LyricsResult, MoodChip, Song } from '../types/music';
 import { getSettings } from './storage';
 import { makeTimedLine, parseLyricTime } from './karaoke';
@@ -9,7 +10,7 @@ export const VIETNAM_TOP_SONGS_BROWSE_ID = 'VLPL4fGSI1pDJn4bRKr6tjRWaGlqRg_zY_is
 
 async function callInnerTube(endpoint: string, body: AnyObj, signal?: AbortSignal): Promise<AnyObj> {
   const settings = getSettings();
-  const res = await fetch('/api/innertube.php', {
+  const res = await apiFetch('/api/innertube.php', {
     method: 'POST',
     signal,
     headers: { 'Content-Type': 'application/json' },
@@ -499,7 +500,7 @@ export function getStreamUrl(videoId: string): string {
   const settings = getSettings();
   const params = new URLSearchParams({ id: videoId });
   if (settings.pipedFallback) params.set('piped', settings.pipedFallback);
-  return `/api/stream.php?${params.toString()}`;
+  return apiUrl(`/api/stream.php?${params.toString()}`);
 }
 
 // Some providers append a separate <word:start:end|...> block to each verse.
@@ -574,7 +575,7 @@ export async function fetchLyrics(song: Song, signal?: AbortSignal): Promise<Lyr
   if (song.album) params.set('album', song.album);
   if (song.duration) params.set('duration', String(Math.round(song.duration)));
 
-  const res = await fetch(`/api/lyrics.php?${params.toString()}`, { signal });
+  const res = await apiFetch(`/api/lyrics.php?${params.toString()}`, { signal });
   if (!res.ok) return { source: 'none', synced: [], plain: '' };
   const json = await res.json();
   const normalize = (value: string) => value.normalize('NFKC').toLowerCase()

@@ -96,8 +96,15 @@ function openWindow() {
     backgroundColor: '#111116',
     autoHideMenuBar: false,
     icon: join(webDir, 'images', 'haruna-logo.png'),
-    webPreferences: { sandbox: true, contextIsolation: true, nodeIntegration: false },
+    webPreferences: {
+      sandbox: true,
+      contextIsolation: true,
+      nodeIntegration: false,
+      spellcheck: false,
+      enableWebSQL: false,
+    },
   });
+  window.webContents.setBackgroundThrottling(true);
   window.webContents.setWindowOpenHandler(({ url }) => {
     openExternal(url);
     return { action: 'deny' };
@@ -116,6 +123,17 @@ function openWindow() {
 if (!app.requestSingleInstanceLock()) {
   app.quit();
 } else {
+  if (process.platform === 'win32') {
+    // Keep Chromium/V8 memory footprint lean on Windows without affecting audio playback.
+    app.commandLine.appendSwitch('js-flags', '--max-old-space-size=256');
+    app.commandLine.appendSwitch('disk-cache-size', String(32 * 1024 * 1024));
+    app.commandLine.appendSwitch('media-cache-size', String(24 * 1024 * 1024));
+    app.commandLine.appendSwitch('renderer-process-limit', '2');
+    app.commandLine.appendSwitch(
+      'disable-features',
+      'SpellCheck,AutofillServerCommunication,Translate,OptimizationHints,MediaRouter,BackForwardCache,SpareRendererForSitePerProcess',
+    );
+  }
   app.on('second-instance', () => {
     const window = BrowserWindow.getAllWindows()[0];
     if (!window) return;

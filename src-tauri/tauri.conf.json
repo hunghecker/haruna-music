@@ -1,0 +1,43 @@
+{
+  "$schema": "https://schema.tauri.app/config/2",
+  "productName": "Haruna Music Rust",
+  "version": "1.1.4",
+  "identifier": "vn.id.qhung.harunamusic.rust",
+  "build": {
+    "beforeBuildCommand": "npm run rust:frontend",
+    "frontendDist": "../dist-rust"
+  },
+  "app": {
+    "windows": [],
+    "security": {
+      "csp": null
+    }
+  },
+  "bundle": {
+    "active": true,
+    "targets": [
+      "nsis"
+    ],
+    "resources": {
+      "../desktop/vendor/dynamic-rust/DynamicRust.exe": "dynamic-rust/DynamicRust.exe",
+      "../desktop/vendor/dynamic-rust/LICENSE": "dynamic-rust/LICENSE",
+      "../desktop/vendor/dynamic-rust/NOTICE": "dynamic-rust/NOTICE",
+      "../desktop/vendor/dynamic-rust/README.txt": "dynamic-rust/README.txt",
+      "../LICENSE": "LICENSE",
+      "../NOTICE": "NOTICE",
+      "../README-RUST.md": "README-RUST.md",
+      "../desktop/vendor/dynamic-rust/DynamicRust-source.zip": "dynamic-rust/DynamicRust-source.zip"
+    },
+    "windows": {
+      "nsis": {
+        "displayLanguageSelector": false
+      }
+    },
+    "icon": [
+      "icons/icon.ico",
+      "icons/32x32.png",
+      "icons/128x128.png",
+      "icons/128x128@2x.png"
+    ]
+  }
+}

@@ -12,8 +12,23 @@ interface CachedStream {
 type StreamDiagnostic = Record<string, string | number>;
 
 const streamCache = new Map<string, CachedStream>();
+const MAX_STREAM_CACHE = 40;
 const CHUNK_SIZE = 1024 * 1024; // 1MB bounded range chunks
 let cachedVisionOsVisitor: { id: string; expiresAt: number } | null = null;
+
+function setStreamCache(videoId: string, entry: CachedStream) {
+  const now = Date.now();
+  for (const [key, value] of streamCache) {
+    if (value.expiresAt <= now) streamCache.delete(key);
+  }
+  streamCache.delete(videoId);
+  streamCache.set(videoId, entry);
+  while (streamCache.size > MAX_STREAM_CACHE) {
+    const oldest = streamCache.keys().next().value;
+    if (!oldest) break;
+    streamCache.delete(oldest);
+  }
+}
 
 const VISIONOS_CLIENT = {
   clientName: 'VISIONOS',
@@ -104,7 +119,7 @@ async function validateAndBuildEntry(
       bitrate: candidate.bitrate,
       expiresAt: Date.now() + 5 * 60 * 1000,
     };
-    streamCache.set(videoId, entry);
+    setStreamCache(videoId, entry);
     return entry;
   } catch {
     diagnostics.push({ step: 'audio-probe-error' });
@@ -266,7 +281,7 @@ async function resolveStream(videoId: string, piped: string): Promise<CachedStre
               bitrate: top.bitrate,
               expiresAt: Date.now() + 5 * 60 * 1000,
             };
-            streamCache.set(videoId, entry);
+            setStreamCache(videoId, entry);
             return entry;
           }
         }

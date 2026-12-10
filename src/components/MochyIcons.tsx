@@ -32,6 +32,7 @@ export const ArtworkThumb: React.FC<{
       src={sources[index]}
       alt={alt}
       loading="lazy"
+      decoding="async"
       referrerPolicy="no-referrer"
       onError={index + 1 < sources.length ? () => setFallback({ sources, index: index + 1 }) : undefined}
       className={`art-img ${className}`}

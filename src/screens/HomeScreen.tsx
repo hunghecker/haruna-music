@@ -323,7 +323,7 @@ export const HomeScreen: React.FC<HomeScreenProps> = ({ onOpenBrowse, onOpenMenu
               {gachaReelItems.map((song, idx) => (
                 <div key={`${song.id}-${idx}`} className="gacha-reel-item">
                   {song.thumbnail ? (
-                    <img src={song.thumbnail} alt="" loading="lazy" referrerPolicy="no-referrer" className="gacha-reel-art" />
+                    <img src={song.thumbnail} alt="" loading="lazy" decoding="async" referrerPolicy="no-referrer" className="gacha-reel-art" />
                   ) : (
                     <ArtworkThumb alt="" size={116} rounded="14px" className="gacha-reel-art" />
                   )}

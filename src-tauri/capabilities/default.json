@@ -1,0 +1,10 @@
+{
+  "identifier": "main",
+  "description": "Only the local app window; no filesystem or shell IPC exposed to React.",
+  "windows": [
+    "main"
+  ],
+  "permissions": [
+    "core:default"
+  ]
+}

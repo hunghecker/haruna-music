@@ -1,5 +1,5 @@
 {
-  "name": "haruna",
+  "name": "haruna-music-rust",
   "version": "1.1.4",
   "private": true,
   "type": "module",
@@ -11,7 +11,11 @@
     "desktop:build": "npm run desktop:prepare-island && tsc && vite build --mode desktop && esbuild desktop/main.ts --bundle --platform=node --format=cjs --external:electron --outfile=dist-desktop/main.cjs",
     "desktop:start": "npm run desktop:build && electron .",
     "desktop:package": "npm run desktop:build && electron-builder --config desktop/electron-builder.yml --publish never",
-    "desktop:prepare-island": "node desktop/prepare-dynamic-rust.mjs"
+    "desktop:prepare-island": "node desktop/prepare-dynamic-rust.mjs",
+    "rust:frontend": "tsc && vite build --mode desktop --outDir dist-rust",
+    "rust:dev": "npm run desktop:prepare-island && npm run rust:frontend && tauri dev",
+    "rust:build": "npm run desktop:prepare-island && tauri build",
+    "rust:check": "cargo test --manifest-path src-tauri/Cargo.toml"
   },
   "dependencies": {
     "lucide-react": "^0.511.0",
@@ -19,6 +23,7 @@
     "react-dom": "^19.1.0"
   },
   "devDependencies": {
+    "@tauri-apps/cli": "^2.13.0",
     "@types/react": "^19.1.2",
     "@types/react-dom": "^19.1.2",
     "@vitejs/plugin-react": "^4.4.1",
@@ -29,5 +34,5 @@
     "vite": "^6.3.5"
   },
   "main": "dist-desktop/main.cjs",
-  "description": "Haruna Music player"
+  "description": "Haruna Music desktop with Tauri and a Rust music backend"
 }

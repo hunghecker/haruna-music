@@ -1,43 +1,43 @@
-<div align="center">
-  <img src="public/images/haruna-logo.png" alt="Haruna Music" width="96" height="96">
-  <h1>Haruna Music</h1>
-  <p>Trình phát nhạc cho Windows và trình duyệt với lời đồng bộ, thư viện cá nhân và tùy chỉnh trình phát.</p>
-  <p><a href="https://github.com/hunghecker/haruna-music/releases/latest">Tải cho Windows</a> · <a href="https://qhung.id.vn/">Mở trình phát web</a></p>
-</div>
+# Haruna-music-rust
 
-## Tính năng
+Bản desktop Windows của Haruna Music, dùng **Tauri + Rust** và giữ giao diện React hiện tại. Phần cửa sổ desktop, API nhạc, luồng âm thanh, Windows Media Session và cầu nối lời Dynamic Island chạy bằng Rust. Bản đóng gói không chạy Electron hay Node.js.
 
-- **Khám phá và tìm kiếm** nhạc trên YouTube Music, xem đề xuất theo tâm trạng và lịch sử nghe.
-- **Lời bài hát đồng bộ** theo dòng hoặc từng chữ khi nguồn lời có mốc tương ứng. Bấm vào một dòng để tua tới đoạn đó.
-- **Trình phát tùy chỉnh** với hàng đợi, chuyển bài crossfade, bộ cân bằng 5 băng tần và hẹn giờ tắt.
-- **Thư viện cá nhân** cho bài yêu thích, lịch sử, playlist và tệp nhạc trên máy. Nhập album hoặc playlist công khai từ Spotify, Apple Music và YouTube. Haruna tìm bản phát tương ứng trên YouTube Music.
-- **Tổng kết năm** dựa trên lịch sử nghe trong Haruna.
+[Tải bản Windows mới nhất](https://github.com/hunghecker/Haruna-music-rust/releases) · [Hướng dẫn kỹ thuật](README-RUST.md) · [Dự án Haruna gốc](https://github.com/hunghecker/haruna-music)
 
-## Cài đặt trên Windows
+## Chạy và build trên Windows
 
-Mở [GitHub Releases](https://github.com/hunghecker/haruna-music/releases/latest) và chọn một trong hai bản cho Windows x64.
+Cần Node.js, Rust stable MSVC, Visual Studio với workload Desktop development with C++/Windows SDK và WebView2 Runtime. Mở lại PowerShell sau khi cài Rust.
 
-| Bản tải | Cách sử dụng |
-| --- | --- |
-| **Setup** | Chạy bộ cài để chọn thư mục và tạo lối tắt trên Desktop và Start Menu. |
-| **Portable** | Mở trực tiếp file .exe. |
-
-Bản Windows mặc định tắt hiệu ứng kính mờ cho hồ sơ mới. Bạn có thể bật lại trong **Cài đặt**. Thư viện được lưu trên thiết bị. Mục **Sao lưu và khôi phục** chuyển được cài đặt, bài yêu thích, playlist và lịch sử giữa bản web và Windows. Tệp nhạc cục bộ cần nhập riêng.
-
-## Phát triển
-
-```bash
+```powershell
+git clone https://github.com/hunghecker/Haruna-music-rust.git
+cd Haruna-music-rust
 npm ci
-npm run dev
+npm run rust:dev
+# Build bộ cài Windows:
+npm run rust:build
+# Đóng gói bộ cài + portable + SHA256:
+powershell -NoProfile -File desktop/package-rust.ps1
 ```
 
-Vite chạy frontend và API Node cục bộ. Trên Windows x64, chạy `npm run desktop:start` để mở ứng dụng và `npm run desktop:package` để tạo bộ cài cùng bản portable trong `release-desktop/`.
+Bộ cài gốc nằm trong `src-tauri/target/release/bundle/nsis/`; các tệp phát hành nằm trong `release-desktop/rust/` sau bước đóng gói. Portable cần giải nén toàn bộ thư mục rồi chạy `haruna-rust.exe`.
 
-### Triển khai web
+## GitHub Actions
 
-- **Vercel** dùng cấu hình `vercel.json` để build frontend và chuyển các yêu cầu API tới Node Function.
-- **Apache hoặc LiteSpeed có PHP** chạy `npm run build` rồi tải toàn bộ nội dung thư mục `dist/` lên thư mục gốc của website, bao gồm `api/` và `.htaccess`.
+Workflow Windows chạy khi tạo tag `v*`, mở pull request, hoặc bấm **Run workflow**. Nó kiểm tra TypeScript, Rust tests, Clippy, build Tauri và tạo bộ cài/portable. Tag phiên bản tự tạo GitHub Release thử nghiệm kèm các tệp tải xuống và checksum. Các action được ghim theo commit SHA.
 
-## Giấy phép
+Ví dụ phát hành:
 
-Phát hành theo [GPL-3.0](LICENSE).
+```powershell
+git tag v1.1.4-rust.1
+git push origin v1.1.4-rust.1
+```
+
+## Tình trạng bản thử
+
+Đã kiểm tra local: tìm/phát nhạc, tua, dừng/phát lại, đồng bộ cache lời Dynamic Island, Windows media controls và nhập album Spotify/Apple Music. Bộ cài nhỏ hơn bản Electron; **chưa xác minh tổng RAM thấp hơn Electron**. Cần đo cả các tiến trình WebView2 trong cùng điều kiện sử dụng.
+
+WebView2 dùng hồ sơ riêng: xuất bản sao lưu thư viện từ app cũ rồi nhập vào app Rust; các tệp nhạc cục bộ cần nhập lại. Các backend PHP/Vercel và mã Electron cũ vẫn nằm trong repo để phục vụ bản web và tham chiếu.
+
+## Giấy phép và nguồn gốc
+
+GPL-3.0-only; xem [LICENSE](LICENSE) và [NOTICE](NOTICE). Lịch sử Git được giữ từ Haruna Music. Dynamic Island dùng binary chính thức DynamicRust v1.7.1 của [AndrewQng](https://github.com/AndrewQng/DynamicRust), kèm mã nguồn tương ứng và thông báo giấy phép trong bản đóng gói.

@@ -1,0 +1,37 @@
+[package]
+name = "haruna-rust"
+version = "1.1.4"
+description = "Haruna Music with a Rust desktop host and music backend"
+authors = ["Haruna contributors"]
+license = "GPL-3.0-only"
+edition = "2021"
+default-run = "haruna-rust"
+
+[build-dependencies]
+tauri-build = { version = "2", features = [] }
+
+[dependencies]
+tauri = { version = "2", features = [] }
+tauri-plugin-single-instance = "2"
+axum = "0.8"
+tokio = { version = "1", features = ["rt-multi-thread", "net", "fs", "sync", "time"] }
+reqwest = { version = "0.12", default-features = false, features = ["json", "stream", "rustls-tls", "gzip", "brotli"] }
+serde = { version = "1", features = ["derive"] }
+serde_json = "1"
+regex = "1"
+futures-util = "0.3"
+async-stream = "0.3"
+rand = "0.9"
+open = "5"
+souvlaki = "0.8"
+
+[target.'cfg(windows)'.dependencies]
+webview2-com = "0.39"
+windows-core = "0.62"
+
+[profile.release]
+opt-level = "s"
+lto = true
+codegen-units = 1
+strip = true
+panic = "abort"

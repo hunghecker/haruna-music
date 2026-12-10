@@ -17,7 +17,7 @@ export const SettingsScreen: React.FC<{ onBack: () => void }> = ({ onBack }) => 
       const res = await fetch('/api/health.php');
       if (!res.ok) throw new Error(`HTTP ${res.status}`);
       const json = await res.json();
-      setHealthStatus(`Connected (${json.service}, ${json.php ? `PHP ${json.php}` : `Node ${json.node}`})`);
+      setHealthStatus(`Connected (${json.service}, ${json.runtime === 'rust' ? `Rust ${json.version}` : json.php ? `PHP ${json.php}` : `Node ${json.node}`})`);
     } catch (err) {
       setHealthStatus(`Error: ${String(err)}`);
     }

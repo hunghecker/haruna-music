@@ -1,0 +1,52 @@
+name: Android hotfix build and playback test
+on: workflow_dispatch
+permissions:
+  contents: read
+jobs:
+  android:
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+          cache: npm
+      - uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: 21
+      - uses: android-actions/setup-android@v3
+        with:
+          packages: platform-tools platforms;android-36 build-tools;36.0.0
+      - run: npm ci && npm run desktop:test && npm run mobile:android
+      - run: chmod +x android/gradlew && cd android && ./gradlew assembleDebug --no-daemon
+      - name: Package APK
+        run: |
+          mkdir -p release-mobile
+          VERSION=$(node -p "require('./package.json').version")
+          cp android/app/build/outputs/apk/debug/app-debug.apk "release-mobile/Haruna-Music-${VERSION}-Android-test.apk"
+      - name: Enable KVM
+        run: |
+          echo 'KERNEL=="kvm", GROUP="kvm", MODE="0666", OPTIONS+="static_node=kvm"' | sudo tee /etc/udev/rules.d/99-kvm4all.rules
+          sudo udevadm control --reload-rules
+          sudo udevadm trigger --name-match=kvm
+      - uses: reactivecircus/android-emulator-runner@v2
+        env:
+          LEGACY_ABORT: '1'
+        with:
+          api-level: 35
+          arch: x86_64
+          target: google_apis
+          disable-animations: true
+          script: |
+            adb install release-mobile/*.apk
+            adb shell am start -n vn.id.qhung.harunamusic/.MainActivity
+            node mobile/diagnose-android.mjs
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: Android-hotfix
+          path: |
+            release-mobile/*.apk
+            android-report/

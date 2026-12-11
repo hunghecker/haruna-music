@@ -1,3 +1,4 @@
+import { throwIfAborted } from './abort';
 import { Capacitor, CapacitorHttp } from '@capacitor/core';
 // Web/Electron use their local API; native mobile bundles call the hosted API.
 const configured = import.meta.env.VITE_MOBILE_API_ORIGIN || 'https://qhung.id.vn';
@@ -18,14 +19,14 @@ export function isAudioStream(url: string): boolean {
 export async function apiFetch(path: string, init: RequestInit = {}): Promise<Response> {
   const url = apiUrl(path);
   if (!Capacitor.isNativePlatform()) return fetch(url, init);
-  init.signal?.throwIfAborted();
+  throwIfAborted(init.signal);
   const headers = Object.fromEntries(new Headers(init.headers).entries());
   const response = await CapacitorHttp.request({
     url, method: init.method || 'GET', headers,
     data: typeof init.body === 'string' ? JSON.parse(init.body) : undefined,
     responseType: 'json', connectTimeout: 15000, readTimeout: 30000,
   });
-  init.signal?.throwIfAborted();
+  throwIfAborted(init.signal);
   return new Response(JSON.stringify(response.data), {
     status: response.status, headers: { 'Content-Type': 'application/json' },
   });

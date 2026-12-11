@@ -413,7 +413,7 @@ export async function fetchBrowseDetail(browseId: string, includeRelated = true,
         let page: AnyObj[] = items.slice();
         let token = shelf.continuations?.[0]?.nextContinuationData?.continuation;
         while (page.length || token) {
-          token ??= page.at(-1)?.continuationItemRenderer?.continuationEndpoint?.continuationCommand?.token;
+          token ??= page[page.length - 1]?.continuationItemRenderer?.continuationEndpoint?.continuationCommand?.token;
           if (!token || seenTokens.has(token)) break;
           seenTokens.add(token);
           const result = await callInnerTube('browse', { continuation: token }, signal);
@@ -558,7 +558,7 @@ export function parseLrc(lrc: string): LyricLine[] {
           text: fragment, start: parseLyricTime(stamp) - offset + shift,
         }));
         if (fragmentsStart) pieces.unshift({ text: rawText.slice(0, fragmentsStart), start: time });
-        lines.push(makeTimedLine(Math.min(time, Math.max(0, firstTime + shift)), pieces, pieces.at(-1)!.start + 0.45));
+        lines.push(makeTimedLine(Math.min(time, Math.max(0, firstTime + shift)), pieces, pieces[pieces.length - 1].start + 0.45));
       } else {
         lines.push({ time, text });
       }

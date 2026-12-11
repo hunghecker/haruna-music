@@ -1,3 +1,4 @@
+import { anySignal, timeoutSignal } from '../services/abort';
 import React, { useEffect, useMemo, useRef, useState } from 'react';
 import {
   ChevronDown,
@@ -158,7 +159,7 @@ export const FullPlayer: React.FC = () => {
     if (!showLyrics || !currentSong || currentSong.isLocal || hasEmbeddedVideo || exactKaraoke
       || !recordingDuration || (currentSong.isMusicVideo !== true && (currentSong.album || currentSong.isMusicVideo === false))) return;
     const controller = new AbortController();
-    const signal = AbortSignal.any([controller.signal, AbortSignal.timeout(25_000)]);
+    const signal = anySignal([controller.signal, timeoutSignal(25_000)]);
     setAligningVideoId(currentSong.id);
     void fetchVideoAlignedLyrics({ ...currentSong, duration: recordingDuration }, signal).then(result => {
       if (!signal.aborted && result) setVideoLyricsEntry({ song: currentSong, result });
@@ -253,7 +254,7 @@ export const FullPlayer: React.FC = () => {
     </span>
   );
   const lyricSource = lyrics?.source === 'youlyplus' ? 'YouLyPlus' : lyrics?.source === 'unison' ? 'Unison' : 'LRCLIB';
-  const lastWordEnd = currentLine?.words?.at(-1)?.end;
+  const lastWordEnd = currentLine?.words?.[currentLine.words.length - 1]?.end;
   const posterWaiting = nextLine && (!currentLine?.text ||
     (lastWordEnd !== undefined && nextLine.time - lastWordEnd > 2.2 && lyricTime > lastWordEnd + 0.55));
 

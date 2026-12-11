@@ -35,13 +35,15 @@ const until = async expression => {
 let failure;
 try {
   await send('Runtime.enable'); await send('Log.enable'); await send('Page.enable');
-  await send('Page.addScriptToEvaluateOnNewDocument', { source: `window.__audios=[];const OriginalAudio=window.Audio;window.Audio=function(...args){const audio=new OriginalAudio(...args);window.__audios.push(audio);return audio;};window.Audio.prototype=OriginalAudio.prototype;` });
+  await send('Page.addScriptToEvaluateOnNewDocument', { source: `${process.env.LEGACY_ABORT === '1' ? 'delete AbortSignal.any;delete AbortSignal.timeout;delete AbortSignal.prototype.throwIfAborted;' : ''}window.__audios=[];const OriginalAudio=window.Audio;window.Audio=function(...args){const audio=new OriginalAudio(...args);window.__audios.push(audio);return audio;};window.Audio.prototype=OriginalAudio.prototype;` });
   await send('Page.reload');
   await until('document.querySelector(".bottom-nav")');
   await evaluate(`[...document.querySelectorAll('.bottom-nav button')].find(b=>b.textContent.includes('Tìm kiếm')).click()`);
   await until('document.querySelector("input")');
   await evaluate(`(()=>{const input=document.querySelector('input');Object.getOwnPropertyDescriptor(HTMLInputElement.prototype,'value').set.call(input,'Có công mài sắc Ngô Lan Hương');input.dispatchEvent(new Event('input',{bubbles:true}));})()`);
   await evaluate(`document.querySelector('form').dispatchEvent(new Event('submit',{bubbles:true,cancelable:true}))`);
+  await until(`[...document.querySelectorAll('button')].some(b=>b.textContent==='Videos')`);
+  await evaluate(`[...document.querySelectorAll('button')].find(b=>b.textContent==='Videos').click()`);
   await until('document.querySelector(".song-row")');
   await evaluate('document.querySelector(".song-row").click()');
   await sleep(20000);

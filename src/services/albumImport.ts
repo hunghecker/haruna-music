@@ -1,3 +1,4 @@
+import { anySignal, timeoutSignal } from './abort';
 import { apiFetch } from './apiUrl';
 import { fetchBrowseDetail, searchMusic } from './innertube';
 import type { Song } from '../types/music';
@@ -44,15 +45,15 @@ const youtubeHosts = new Set(['music.youtube.com', 'www.youtube.com', 'youtube.c
 const invalidLink = 'Hãy dán liên kết album hoặc playlist từ Spotify, Apple Music hay YouTube.';
 
 async function readYouTubeAlbum(browseId: string, playlistId?: string): Promise<ImportedAlbum> {
-  let album = await fetchBrowseDetail(browseId, false, AbortSignal.timeout(30000), true);
+  let album = await fetchBrowseDetail(browseId, false, timeoutSignal(30000), true);
   if (playlistId?.startsWith('OLAK5uy_') && album.title === 'Details' && !album.albumPlaylistId) {
     // Album share links can return a playlist with rows but no header.
     const lookups = await Promise.allSettled(album.songs.slice(0, 2).map(async track => {
-      const { songs } = await searchMusic(track.title + ' ' + track.artist, 'songs', AbortSignal.timeout(10000));
+      const { songs } = await searchMusic(track.title + ' ' + track.artist, 'songs', timeoutSignal(10000));
       return songs.find(song => song.id === track.id && song.albumId)?.albumId;
     }));
     const albumIds = new Set(lookups.flatMap(result => result.status === 'fulfilled' && result.value ? [result.value] : []));
-    const versions = await Promise.allSettled([...albumIds].map(id => fetchBrowseDetail(id, false, AbortSignal.timeout(12000))));
+    const versions = await Promise.allSettled([...albumIds].map(id => fetchBrowseDetail(id, false, timeoutSignal(12000))));
     const identified = versions.find(result => result.status === 'fulfilled'
       && result.value.albumPlaylistId === playlistId && result.value.songs.length > 0);
     if (identified?.status === 'fulfilled') album = identified.value;
@@ -97,17 +98,17 @@ function bestCatalogMatch(track: CatalogTrack, albumTitle: string, songs: Song[]
 async function findCatalogAlbumTracks(title: string, artist: string, apple: boolean): Promise<Song[]> {
   const edition = normalize(title);
   const query = (apple ? edition.match(remaster)?.[1] : undefined) || title;
-  const { cards } = await searchMusic(query + ' ' + artist, 'albums', AbortSignal.timeout(10000));
+  const { cards } = await searchMusic(query + ' ' + artist, 'albums', timeoutSignal(10000));
   const album = cards.find(card => card.type === 'album' && (apple ? sameEdition(normalize(card.title), edition) : normalize(card.title) === edition)
     && (' ' + normalize(card.subtitle) + ' ').includes(' ' + normalize(artist) + ' '));
   if (!album) return [];
-  return (await fetchBrowseDetail(album.id, false, AbortSignal.timeout(12000))).songs;
+  return (await fetchBrowseDetail(album.id, false, timeoutSignal(12000))).songs;
 }
 
 async function findCatalogTrack(track: CatalogTrack, title: string, albumTracks: Song[], apple: boolean, signal?: AbortSignal) {
   const albumMatch = bestCatalogMatch(track, title, albumTracks, apple);
   if (albumMatch && !albumMatch.isMusicVideo) return albumMatch;
-  const searchSignal = () => signal ? AbortSignal.any([signal, AbortSignal.timeout(10000)]) : AbortSignal.timeout(10000);
+  const searchSignal = () => signal ? anySignal([signal, timeoutSignal(10000)]) : timeoutSignal(10000);
   const { songs } = await searchMusic(track.title + ' ' + track.artist, 'songs', searchSignal());
   const match = bestCatalogMatch(track, title, songs, apple) || albumMatch;
   if (match) return match;
@@ -120,10 +121,10 @@ async function findCatalogTrack(track: CatalogTrack, title: string, albumTracks:
 }
 
 export async function fetchSpotifyVietnamChart(signal: AbortSignal): Promise<CatalogTrack[]> {
-  const id = SPOTIFY_VIETNAM_CHART.split(':').at(-1);
+  const id = SPOTIFY_VIETNAM_CHART.split(':').pop();
   const response = await apiFetch(`/api/spotify-album.php?id=${id}&type=playlist`, {
     cache: 'no-store',
-    signal: AbortSignal.any([signal, AbortSignal.timeout(15000)]),
+    signal: anySignal([signal, timeoutSignal(15000)]),
   });
   if (!response.ok) throw new Error('Chưa tải được bảng xếp hạng Spotify.');
   const { tracks }: { tracks?: CatalogTrack[] } = await response.json();
@@ -145,7 +146,7 @@ export async function matchSpotifyChartTracks(tracks: CatalogTrack[], signal: Ab
 async function readCatalogCollection(endpoint: string, sourceUrl: string, provider: 'Spotify' | 'Apple Music',
   type: CollectionType, onProgress?: ImportProgress): Promise<ImportedAlbum> {
   const apple = provider === 'Apple Music';
-  const response = await apiFetch(endpoint, { signal: AbortSignal.timeout(15000) });
+  const response = await apiFetch(endpoint, { signal: timeoutSignal(15000) });
   if (!response.ok) throw new Error(`Chưa đọc được danh sách ${provider}. Hãy kiểm tra liên kết và quyền chia sẻ.`);
 
   const album: { title: string; tracks: CatalogTrack[] } = await response.json();
@@ -170,7 +171,7 @@ async function readCatalogCollection(endpoint: string, sourceUrl: string, provid
     const albumId = matched.find(song => song?.albumId && song.album
       && matchesEdition(song.album))?.albumId;
     if (albumId) {
-      const detail = await fetchBrowseDetail(albumId, false, AbortSignal.timeout(12000)).catch(() => null);
+      const detail = await fetchBrowseDetail(albumId, false, timeoutSignal(12000)).catch(() => null);
       if (detail && matchesEdition(detail.title)) {
         album.tracks.forEach((track, index) => {
           matched[index] ??= bestCatalogMatch(track, album.title, detail.songs, apple);

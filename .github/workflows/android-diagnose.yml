@@ -31,7 +31,7 @@ jobs:
             node mobile/diagnose-android.mjs
       - name: Device logs
         if: always()
-        run: mkdir -p android-report && adb logcat -d > android-report/logcat.txt
+        run: mkdir -p android-report && timeout 10s adb logcat -d > android-report/logcat.txt || true
       - uses: actions/upload-artifact@v4
         if: always()
         with:

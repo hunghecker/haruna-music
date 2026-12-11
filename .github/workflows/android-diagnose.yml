@@ -1,0 +1,39 @@
+name: Android playback diagnostic
+on: workflow_dispatch
+permissions:
+  contents: read
+jobs:
+  playback:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+      - name: Download released APK
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: gh release download v1.2.0 -p '*.apk' -D apk
+      - name: Enable KVM
+        run: |
+          echo 'KERNEL=="kvm", GROUP="kvm", MODE="0666", OPTIONS+="static_node=kvm"' | sudo tee /etc/udev/rules.d/99-kvm4all.rules
+          sudo udevadm control --reload-rules
+          sudo udevadm trigger --name-match=kvm
+      - uses: reactivecircus/android-emulator-runner@v2
+        with:
+          api-level: 35
+          arch: x86_64
+          target: google_apis
+          disable-animations: true
+          script: |
+            adb install apk/*.apk
+            adb shell am start -n vn.id.qhung.harunamusic/.MainActivity
+            node mobile/diagnose-android.mjs
+      - name: Device logs
+        if: always()
+        run: mkdir -p android-report && adb logcat -d > android-report/logcat.txt
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: android-report
+          path: android-report/

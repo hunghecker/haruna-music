@@ -29,7 +29,7 @@ const evaluate = async expression => {
   return r.result.value;
 };
 const until = async expression => {
-  for (let i = 0; i < 90; i++) { const value = await evaluate(expression); if (value) return value; await sleep(500); }
+  for (let i = 0; i < 90; i++) { const value = await evaluate(`!!(${expression})`); if (value) return value; await sleep(500); }
   throw Error('Timed out: ' + expression);
 };
 let failure;
@@ -41,6 +41,7 @@ try {
   await evaluate(`[...document.querySelectorAll('.bottom-nav button')].find(b=>b.textContent.includes('Tìm kiếm')).click()`);
   await until('document.querySelector("input")');
   await evaluate(`(()=>{const input=document.querySelector('input');Object.getOwnPropertyDescriptor(HTMLInputElement.prototype,'value').set.call(input,'Có công mài sắc Ngô Lan Hương');input.dispatchEvent(new Event('input',{bubbles:true}));})()`);
+  await evaluate(`document.querySelector('form').dispatchEvent(new Event('submit',{bubbles:true,cancelable:true}))`);
   await until('document.querySelector(".song-row")');
   await evaluate('document.querySelector(".song-row").click()');
   await sleep(20000);

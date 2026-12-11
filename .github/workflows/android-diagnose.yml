@@ -5,9 +5,10 @@ on:
       artifact_run:
         description: Test an APK from a previous Android-hotfix build (empty uses v1.2.0)
         type: string
-        default: '' 
+        default: ''
 permissions:
   contents: read
+  actions: read
 jobs:
   playback:
     runs-on: ubuntu-latest

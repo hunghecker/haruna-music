@@ -47,3 +47,7 @@ Phát hành theo [GPL-3.0](LICENSE).
 Bản Windows tích hợp DynamicRust v1.7.3 chính thức, kiểm tra SHA-256 khi chuẩn bị tài nguyên và tải lại source/LICENSE/NOTICE theo đúng phiên bản. Preset đặt `memoryMode=ultra-low`, giới hạn tối đa 60 FPS và giữ mức thấp hơn nếu đã chọn; không thay đổi vị trí hay offset lời hiện có.
 
 Karaoke ngừng cập nhật khi phần giao diện bị ẩn. Căn lời MV chỉ giải mã một bản âm thanh tại một thời điểm, kể cả khi chuyển bài nhanh, và không giữ các chunk nén sau khi ghép dữ liệu. Giảm đỉnh cấp phát không đồng nghĩa tổng RAM sẽ luôn giảm ở mọi trạng thái; cần đo cả cây tiến trình Haruna và Island. Chạy `npm run desktop:test` để kiểm tra các giới hạn tài nguyên này.
+
+### Đề xuất bài hát (1.3.0)
+
+Sau khi chọn một bài online, Haruna lấy radio liên quan từ YouTube Music và hiển thị ở trang chủ cùng tab Hàng đợi. Bấm tên bài để phát ngay hoặc nút thêm để đưa vào cuối hàng đợi. Tự phát tiếp có thể bật/tắt ngay trong phần đề xuất; khi bật, app nối tối đa 5 bài mới khi tới bài cuối, giữ thứ tự playlist hiện có, loại bài trùng và bỏ kết quả cũ khi đổi bài. Bài nhạc lưu trên máy không gửi đi để tìm radio. Nếu API lỗi, phần đề xuất có nút thử lại.

@@ -1,3 +1,5 @@
+import { useRecommendations } from '../hooks/useRecommendations';
+import { extendRelatedQueue, relatedSongs } from '../services/recommendations';
 import { isAudioStream } from '../services/apiUrl';
 import React, { createContext, useCallback, useContext, useEffect, useRef, useState, useSyncExternalStore } from 'react';
 import { fetchRadioQueue, getStreamUrl } from '../services/innertube';
@@ -34,6 +36,9 @@ interface PlayerContextValue {
   currentSong: Song | null;
   queue: Song[];
   queueIndex: number;
+  recommendations: Song[];
+  recommendationsStatus: 'idle' | 'loading' | 'ready' | 'error';
+  retryRecommendations: () => void;
   isPlaying: boolean;
   isLoading: boolean;
   streamError: string | null;
@@ -66,6 +71,7 @@ interface PlayerContextValue {
   cycleRepeat: () => void;
   addToQueue: (song: Song) => void;
   playNextInQueue: (song: Song) => void;
+  playRecommended: (song: Song) => void;
   removeFromQueue: (index: number) => void;
   moveInQueue: (from: number, to: number) => void;
   clearQueue: () => void;
@@ -202,6 +208,15 @@ export const PlayerProvider: React.FC<{ children: React.ReactNode }> = ({ childr
   const [accentColor, setAccentColor] = useState('#2b2b36');
 
   const currentSong = queueIndex >= 0 && queueIndex < queue.length ? queue[queueIndex] : null;
+  const related = useRecommendations(currentSong);
+  const recommendations = relatedSongs(related.songs, queue);
+  useEffect(() => {
+    if (!settings.autoQueue || repeatMode !== 'off' || !currentSong || currentSong.isLocal || !related.songs.length) return;
+    const seedId = currentSong.id;
+    const advance = Boolean(audioRef.current?.ended && !blockAutoplayRef.current);
+    setQueue(previous => extendRelatedQueue(previous, seedId, related.songs, advance));
+  }, [currentSong, related.songs, settings.autoQueue, repeatMode, queueIndex, queue.length]);
+
 
   const setDeckLevel = useCallback((audio: HTMLAudioElement, level: number) => {
     const gain = mixGains.current.get(audio);
@@ -755,7 +770,7 @@ export const PlayerProvider: React.FC<{ children: React.ReactNode }> = ({ childr
   const playSong = useCallback(
     (song: Song, newQueue?: Song[]) => {
       blockAutoplayRef.current = false;
-      const radioRequest = ++radioRequestRef.current;
+      radioRequestRef.current += 1;
       if (currentSong === song) {
         if (embeddedPlayer.current) embeddedPlayer.current.playVideo();
         else if (audioRef.current?.paused && audioRef.current.hasAttribute('src')) {
@@ -768,27 +783,9 @@ export const PlayerProvider: React.FC<{ children: React.ReactNode }> = ({ childr
         setQueue({ songs: newQueue, index: Math.max(0, idx) });
       } else {
         setQueue({ songs: [song], index: 0 });
-        if (!song.isLocal && settings.autoQueue) {
-          fetchRadioQueue(song.id)
-            .then((radio) => {
-              if (radioRequest !== radioRequestRef.current || !radio.length) return;
-              setQueue((prev) => {
-                if (!prev.songs.includes(song)) return prev;
-                const seen = new Set(prev.songs.map((track) => track.id));
-                const recommendations = [];
-                for (const track of radio) {
-                  if (seen.has(track.id)) continue;
-                  seen.add(track.id);
-                  recommendations.push(track);
-                }
-                return { ...prev, songs: [...prev.songs, ...recommendations] };
-              });
-            })
-            .catch(() => {});
-        }
       }
     },
-    [currentSong, settings.autoQueue],
+    [currentSong],
   );
 
   const playAtIndex = useCallback(
@@ -932,6 +929,17 @@ export const PlayerProvider: React.FC<{ children: React.ReactNode }> = ({ childr
       return { songs, index: Math.max(0, prev.index) };
     });
   }, [queue.length]);
+
+  const playRecommended = useCallback((song: Song) => {
+    blockAutoplayRef.current = false;
+    radioRequestRef.current += 1;
+    setQueue(previous => {
+      const songs = [...previous.songs];
+      const index = previous.index + 1;
+      songs.splice(index, 0, song);
+      return { songs, index };
+    });
+  }, []);
 
   const removeFromQueue = useCallback((index: number) => {
     setQueue((prev) => {
@@ -1099,6 +1107,9 @@ export const PlayerProvider: React.FC<{ children: React.ReactNode }> = ({ childr
         currentSong,
         queue,
         queueIndex,
+        recommendations,
+        recommendationsStatus: related.status,
+        retryRecommendations: related.retry,
         isPlaying,
         isLoading,
         streamError,
@@ -1134,6 +1145,7 @@ export const PlayerProvider: React.FC<{ children: React.ReactNode }> = ({ childr
         cycleRepeat,
         addToQueue,
         playNextInQueue,
+        playRecommended,
         removeFromQueue,
         moveInQueue,
         clearQueue,

@@ -34,6 +34,7 @@ jobs:
       - uses: reactivecircus/android-emulator-runner@v2
         env:
           LEGACY_ABORT: '1'
+          VERIFY_RELATED: '1'
         with:
           api-level: 35
           arch: x86_64

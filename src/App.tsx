@@ -1,3 +1,4 @@
+import { RecommendedSongs } from './components/RecommendedSongs';
 import React, { useState } from 'react';
 import { BottomNav } from './components/BottomNav';
 import { ContextMenu } from './components/ContextMenu';
@@ -45,7 +46,7 @@ const MochyShell: React.FC = () => {
           />
         ) : (
           <>
-            {activeTab === 'home' && <HomeScreen onOpenBrowse={openBrowse} onOpenMenu={setMenuSong} />}
+            {activeTab === 'home' && <><HomeScreen onOpenBrowse={openBrowse} onOpenMenu={setMenuSong} /><div className="home-related"><RecommendedSongs /></div></>}
             {activeTab === 'search' && <SearchScreen onOpenBrowse={openBrowse} onOpenMenu={setMenuSong} />}
             {activeTab === 'library' && <LibraryScreen onOpenMenu={setMenuSong} />}
             {activeTab === 'mochy' && <MochyScreen onOpenSettings={() => setActiveTab('settings')} />}

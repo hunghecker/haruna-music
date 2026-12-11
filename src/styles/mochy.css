@@ -2710,3 +2710,25 @@ body,
 @media (prefers-reduced-motion: reduce) {
   .poster-expressive, .poster-lyric-wait i { animation: none; }
 }
+
+/* Related tracks share the current song's radio and stay usable on touch screens. */
+.home-related { padding-bottom: 24px; }
+.home-related:empty { display: none; }
+.related-songs { margin-top: 20px; padding-top: 16px; border-top: 1px solid var(--border, #ffffff18); }
+.related-heading { display: flex; align-items: center; justify-content: space-between; gap: 12px; flex-wrap: wrap; }
+.related-heading h2 { margin: 0; font-size: 18px; }
+.related-heading p { margin: 6px 0 10px; color: var(--muted); font-size: 13px; overflow-wrap: anywhere; }
+.related-autoplay { display: inline-flex; align-items: center; gap: 8px; min-height: 44px; font-size: 13px; flex-shrink: 0; cursor: pointer; }
+.related-autoplay input { width: 18px; height: 18px; accent-color: var(--primary); }
+.related-status { display: flex; align-items: center; gap: 10px; min-height: 48px; color: var(--muted); font-size: 14px; flex-wrap: wrap; }
+.related-list { min-width: 0; grid-template-columns: minmax(0, 1fr); list-style: none; padding: 0; margin: 8px 0 0; display: grid; gap: 6px; }
+.related-row { min-width: 0; display: flex; align-items: center; gap: 8px; border-radius: 12px; }
+.related-track { display: flex; align-items: center; gap: 12px; flex: 1; min-width: 0; min-height: 64px; border: 0; background: transparent; color: inherit; text-align: start; font: inherit; cursor: pointer; padding: 8px 4px; }
+.related-track .song-title, .related-track .song-sub { display: block; }
+.related-row > .icon-btn { width: 44px; height: 44px; flex-shrink: 0; }
+.related-art { position: relative; display: flex; flex-shrink: 0; }
+.related-play { position: absolute; inset: 15px; opacity: 0; filter: drop-shadow(0 1px 3px #000); }
+.related-row:hover, .related-row:focus-within { background: var(--glass-bg); }
+.related-track:hover .related-play, .related-track:focus-visible .related-play { opacity: 1; }
+.related-track:focus-visible, .related-row > button:focus-visible { outline: 2px solid var(--primary); outline-offset: 2px; }
+@media (min-width: 900px) { .home-related .related-list { grid-template-columns: 1fr 1fr; } }

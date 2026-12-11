@@ -1,3 +1,4 @@
+import { RecommendedSongs } from './RecommendedSongs';
 import { useRef, useState } from 'react';
 import { ChevronDown, ChevronUp, GripVertical, Trash2, X } from 'lucide-react';
 import { usePlayer } from '../context/PlayerContext';
@@ -82,6 +83,7 @@ export function PlayerQueue() {
           </li>
         ))}
       </ol>
+      <RecommendedSongs />
     </div>
   );
 }

@@ -47,6 +47,17 @@ try {
   await until('document.querySelector(".song-row")');
   await evaluate('document.querySelector(".song-row").click()');
   await sleep(20000);
+  if (process.env.VERIFY_RELATED === '1') {
+    await evaluate(`document.querySelector('button[aria-label^="Mở trình phát:"]').click()`);
+    await evaluate(`[...document.querySelectorAll('button')].find(b=>b.getAttribute('aria-label')?.startsWith('Hàng đợi (')).click()`);
+    await until('document.querySelector(".fp-queue .related-row")');
+    const before = await evaluate(`({count:document.querySelectorAll('.queue-list > li').length,current:document.querySelector('.queue-track[aria-current=true]')?.textContent})`);
+    await evaluate(`document.querySelector('.fp-queue .related-row > button[aria-label^="Thêm vào hàng đợi:"]').click()`);
+    await until(`document.querySelectorAll('.queue-list > li').length===${before.count + 1}`);
+    const current = await evaluate(`document.querySelector('.queue-track[aria-current=true]')?.textContent`);
+    if (current !== before.current) throw Error('Adding a recommendation interrupted current playback');
+  }
+
 } catch (e) { failure = String(e); }
 const state = await evaluate(`({text:document.body.innerText,rootChildren:document.getElementById('root')?.children.length,ua:navigator.userAgent,mediaSession:'mediaSession' in navigator,metadata:typeof MediaMetadata,audios:window.__audios?.map(a=>({src:a.src,paused:a.paused,time:a.currentTime,ready:a.readyState,error:a.error?.message})),iframes:[...document.querySelectorAll('iframe')].map(f=>f.src)})`);
 writeFileSync('android-report/report.json', JSON.stringify({ failure, state, events }, null, 2));
@@ -54,4 +65,4 @@ const screenshot = await send('Page.captureScreenshot');
 writeFileSync('android-report/screen.png', Buffer.from(screenshot.data, 'base64'));
 console.log(JSON.stringify({ failure, state, exceptions: events.filter(e => e.method === 'Runtime.exceptionThrown') }, null, 2));
 ws.close();
-if (failure || !state.rootChildren || !state.audios?.some(a=>a.time > 1 && !a.paused)) process.exitCode = 1;
+if (failure || events.some(e => e.method === 'Runtime.exceptionThrown') || !state.rootChildren || !state.audios?.some(a=>a.time > 1 && !a.paused)) process.exitCode = 1;

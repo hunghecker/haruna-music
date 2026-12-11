@@ -35,15 +35,14 @@ const until = async expression => {
 let failure;
 try {
   await send('Runtime.enable'); await send('Log.enable'); await send('Page.enable');
-  await send('Page.addScriptToEvaluateOnNewDocument', { source: `${process.env.LEGACY_ABORT === '1' ? 'delete AbortSignal.any;delete AbortSignal.timeout;delete AbortSignal.prototype.throwIfAborted;' : ''}window.__audios=[];const OriginalAudio=window.Audio;window.Audio=function(...args){const audio=new OriginalAudio(...args);window.__audios.push(audio);return audio;};window.Audio.prototype=OriginalAudio.prototype;` });
+  await send('Page.addScriptToEvaluateOnNewDocument', { source: `${process.env.LEGACY_ABORT === '1' ? 'delete AbortSignal.any;delete AbortSignal.timeout;delete AbortSignal.prototype.throwIfAborted;' : ''}localStorage.setItem('mochy_playlists_v1',JSON.stringify([{id:'android-playback-check',name:'Haruna playback check',createdAt:1,songs:[{id:'nlsvcTYXUAE',title:'Higo Remix playback fixture',artist:'Ngô Lan Hương',thumbnail:'https://i.ytimg.com/vi/nlsvcTYXUAE/hqdefault.jpg',duration:160,isMusicVideo:true}]}]));window.__audios=[];const OriginalAudio=window.Audio;window.Audio=function(...args){const audio=new OriginalAudio(...args);window.__audios.push(audio);return audio;};window.Audio.prototype=OriginalAudio.prototype;` });
   await send('Page.reload');
   await until('document.querySelector(".bottom-nav")');
-  await evaluate(`[...document.querySelectorAll('.bottom-nav button')].find(b=>b.textContent.includes('Tìm kiếm')).click()`);
-  await until('document.querySelector("input")');
-  await evaluate(`(()=>{const input=document.querySelector('input');Object.getOwnPropertyDescriptor(HTMLInputElement.prototype,'value').set.call(input,'nlsvcTYXUAE');input.dispatchEvent(new Event('input',{bubbles:true}));})()`);
-  await evaluate(`document.querySelector('form').dispatchEvent(new Event('submit',{bubbles:true,cancelable:true}))`);
-  await until(`[...document.querySelectorAll('.song-row')].some(row=>row.textContent.includes('Higo Remix'))`);
-  await evaluate(`[...document.querySelectorAll('.song-row')].find(row=>row.textContent.includes('Higo Remix')).click()`);
+  await evaluate(`[...document.querySelectorAll('.bottom-nav button')].find(b=>b.textContent.includes('Thư viện')).click()`);
+  await until(`[...document.querySelectorAll('.song-row')].some(row=>row.textContent.includes('Haruna playback check'))`);
+  await evaluate(`[...document.querySelectorAll('.song-row')].find(row=>row.textContent.includes('Haruna playback check')).click()`);
+  await until(`[...document.querySelectorAll('.song-row')].some(row=>row.textContent.includes('Higo Remix playback fixture'))`);
+  await evaluate(`[...document.querySelectorAll('.song-row')].find(row=>row.textContent.includes('Higo Remix playback fixture')).click()`);
   await sleep(20000);
   if (process.env.VERIFY_RELATED === '1') {
     await evaluate(`document.querySelector('button[aria-label^="Mở trình phát:"]').click()`);

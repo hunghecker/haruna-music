@@ -44,8 +44,8 @@ try {
   await evaluate(`document.querySelector('form').dispatchEvent(new Event('submit',{bubbles:true,cancelable:true}))`);
   await until(`[...document.querySelectorAll('button')].some(b=>b.textContent==='Videos')`);
   await evaluate(`[...document.querySelectorAll('button')].find(b=>b.textContent==='Videos').click()`);
-  await until('document.querySelector(".song-row")');
-  await evaluate('document.querySelector(".song-row").click()');
+  await until(`document.querySelector('.chips-row .active')?.textContent==='Videos' && [...document.querySelectorAll('.song-row')].some(row=>row.textContent.includes('Higo Remix'))`);
+  await evaluate(`[...document.querySelectorAll('.song-row')].find(row=>row.textContent.includes('Higo Remix')).click()`);
   await sleep(20000);
   if (process.env.VERIFY_RELATED === '1') {
     await evaluate(`document.querySelector('button[aria-label^="Mở trình phát:"]').click()`);

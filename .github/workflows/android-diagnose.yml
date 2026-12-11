@@ -1,5 +1,11 @@
 name: Android playback diagnostic
-on: workflow_dispatch
+on:
+  workflow_dispatch:
+    inputs:
+      artifact_run:
+        description: Test an APK from a previous Android-hotfix build (empty uses v1.2.0)
+        type: string
+        default: '' 
 permissions:
   contents: read
 jobs:
@@ -13,20 +19,29 @@ jobs:
       - name: Download released APK
         env:
           GH_TOKEN: ${{ github.token }}
-        run: gh release download v1.2.0 -p '*.apk' -D apk
+          ARTIFACT_RUN: ${{ inputs.artifact_run }}
+        run: |
+          if [ -n "$ARTIFACT_RUN" ]; then
+            gh run download "$ARTIFACT_RUN" -n Android-hotfix -D apk
+          else
+            gh release download v1.2.0 -p '*.apk' -D apk
+          fi
       - name: Enable KVM
         run: |
           echo 'KERNEL=="kvm", GROUP="kvm", MODE="0666", OPTIONS+="static_node=kvm"' | sudo tee /etc/udev/rules.d/99-kvm4all.rules
           sudo udevadm control --reload-rules
           sudo udevadm trigger --name-match=kvm
       - uses: reactivecircus/android-emulator-runner@v2
+        env:
+          LEGACY_ABORT: ${{ inputs.artifact_run != '' && '1' || '0' }}
+          VERIFY_RELATED: ${{ inputs.artifact_run != '' && '1' || '0' }}
         with:
           api-level: 35
           arch: x86_64
           target: google_apis
           disable-animations: true
           script: |
-            adb install apk/*.apk
+            adb install "$(find apk -name '*.apk' -print -quit)"
             adb shell am start -n vn.id.qhung.harunamusic/.MainActivity
             node mobile/diagnose-android.mjs
       - name: Device logs

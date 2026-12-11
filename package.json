@@ -14,13 +14,11 @@
     "desktop:prepare-island": "node desktop/prepare-dynamic-rust.mjs",
     "desktop:test": "node --test desktop/tests/*.test.mjs",
     "mobile:build": "tsc && vite build --mode mobile",
-    "mobile:android": "npm run mobile:build && node mobile/prepare.mjs android",
-    "mobile:ios": "npm run mobile:build && node mobile/prepare.mjs ios"
+    "mobile:android": "npm run mobile:build && node mobile/prepare.mjs android"
   },
   "dependencies": {
     "@capacitor/android": "8.6.3",
     "@capacitor/core": "8.6.3",
-    "@capacitor/ios": "8.6.3",
     "lucide-react": "^0.511.0",
     "react": "^19.1.0",
     "react-dom": "^19.1.0"

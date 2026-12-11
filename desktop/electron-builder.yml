@@ -34,11 +34,3 @@ nsis:
   createDesktopShortcut: true
   createStartMenuShortcut: true
   shortcutName: Haruna Music
-
-mac:
-  category: public.app-category.music
-  artifactName: Haruna-Music-${version}-macOS-${arch}.${ext}
-  identity: null
-  target:
-    - target: dmg
-    - target: zip

@@ -126,7 +126,8 @@ export const FullPlayer: React.FC = () => {
     return () => controller.abort();
   }, [currentSong, duration, lyrics, offset]);
 
-  const showLyrics = Boolean(currentSong);
+  const mobile = import.meta.env.MODE === 'mobile';
+  const showLyrics = Boolean(currentSong) && (!mobile || isPlayerOpen);
   const pausedTime = isPlaying ? undefined : currentTime;
 
   useEffect(() => {
@@ -156,7 +157,8 @@ export const FullPlayer: React.FC = () => {
   const exactKaraoke = karaoke?.source === 'unison';
   const hasEmbeddedVideo = Boolean(embeddedPlayback);
   useEffect(() => {
-    if (!showLyrics || !currentSong || currentSong.isLocal || hasEmbeddedVideo || exactKaraoke
+    // Fingerprinting downloads and decodes two full tracks alongside the playing song.
+    if (mobile || !showLyrics || !currentSong || currentSong.isLocal || hasEmbeddedVideo || exactKaraoke
       || !recordingDuration || (currentSong.isMusicVideo !== true && (currentSong.album || currentSong.isMusicVideo === false))) return;
     const controller = new AbortController();
     const signal = anySignal([controller.signal, timeoutSignal(25_000)]);
@@ -167,7 +169,7 @@ export const FullPlayer: React.FC = () => {
       if (!controller.signal.aborted) setAligningVideoId(undefined);
     });
     return () => { controller.abort(); setAligningVideoId(undefined); };
-  }, [showLyrics, currentSong, recordingDuration, hasEmbeddedVideo, exactKaraoke]);
+  }, [mobile, showLyrics, currentSong, recordingDuration, hasEmbeddedVideo, exactKaraoke]);
 
   useEffect(() => {
     const lines = lyrics?.synced;
@@ -202,7 +204,7 @@ export const FullPlayer: React.FC = () => {
   }, [activeLyricIdx, tab, isPlayerOpen, showStylePicker, followsLyrics, songId]);
 
   if (!currentSong) return null;
-  if (!isPlayerOpen) return <LyricIsland
+  if (!isPlayerOpen) return mobile ? null : <LyricIsland
     line={lyrics?.synced[activeLyricIdx]} nextLine={lyrics?.synced[activeLyricIdx + 1]} offset={offset}
   />;
 
@@ -231,7 +233,7 @@ export const FullPlayer: React.FC = () => {
   const playbackError = streamError && (
     <div className="fp-error">
       <div>{streamError}</div>
-      {!currentSong.isLocal && /^[\w-]{11}$/.test(currentSong.id) && (
+      {!mobile && !currentSong.isLocal && /^[\w-]{11}$/.test(currentSong.id) && (
         <a href={`https://www.youtube.com/watch?v=${currentSong.id}`} target="_blank" rel="noopener noreferrer">
           Mở bài trên YouTube
         </a>

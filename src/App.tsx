@@ -34,7 +34,7 @@ const MochyShell: React.FC = () => {
 
   return (
     <div className={`mochy-app blur-${settings.glassBlur}`} data-theme={settings.theme === 'light' ? 'light' : 'dark'}>
-      <main className={`mochy-main${currentSong ? ' has-mini-player has-lyric-island' : ''}`}>
+      <main className={`mochy-main${currentSong ? import.meta.env.MODE === 'mobile' ? ' has-mini-player' : ' has-mini-player has-lyric-island' : ''}`}>
         {currentBrowseId === SPOTIFY_VIETNAM_CHART ? (
           <SpotifyChartScreen onBack={() => setBrowseStack(prev => prev.slice(0, -1))} onOpenMenu={setMenuSong} />
         ) : currentBrowseId ? (

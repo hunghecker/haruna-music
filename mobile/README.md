@@ -4,7 +4,7 @@ Haruna releases contain Windows EXE installers/portable builds and Android test 
 
 ## Android
 
-Android uses Capacitor 8 with the existing interface and the **https://qhung.id.vn** API. Override `VITE_MOBILE_API_ORIGIN` at build time (HTTPS only). Native HTTP handles JSON requests; audio streams directly from the API.
+Android uses Capacitor 8 with the existing interface and the **https://qhung.id.vn** API. Override `VITE_MOBILE_API_ORIGIN` at build time (HTTPS only). The app tries the hosted API first. If the catalog is unavailable, Android can request search, browse and radio data directly from YouTube Music. On a stream error or a 12-second stall it tries to resolve audio on the phone and can refresh the hosted stream. These fallbacks send the relevant query or track ID directly to the provider. No automatic video player is opened. The Android hotfix workflow builds a separate Haruna Music Test app so the production library stays intact.
 
 Node 22+, JDK 21 and Android SDK 36: `npm ci`, `npm run mobile:android`, then `cd android && ./gradlew assembleDebug` (`gradlew.bat` on Windows).
 

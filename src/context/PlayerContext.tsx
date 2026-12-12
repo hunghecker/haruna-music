@@ -1,5 +1,6 @@
 import { useRecommendations } from '../hooks/useRecommendations';
 import { extendRelatedQueue, relatedSongs } from '../services/recommendations';
+import { watchMobileStream } from '../services/mobileRecovery';
 import { isAudioStream } from '../services/apiUrl';
 import React, { createContext, useCallback, useContext, useEffect, useRef, useState, useSyncExternalStore } from 'react';
 import { fetchRadioQueue, getStreamUrl } from '../services/innertube';
@@ -176,6 +177,7 @@ export const PlayerProvider: React.FC<{ children: React.ReactNode }> = ({ childr
   const sleepTimerRef = useRef<SleepTimer | null>(null);
   const blockAutoplayRef = useRef(false);
   const streamRetryRef = useRef<{ attempted: boolean; resumeAt: number | null }>({ attempted: false, resumeAt: null });
+  const mobileStream = useRef<ReturnType<typeof watchMobileStream> | null>(null);
   const lastPlaybackTime = useRef(0);
   const retryPlaybackRef = useRef<(() => void) | null>(null);
   const recapCountedPlay = useRef(false);
@@ -281,13 +283,14 @@ export const PlayerProvider: React.FC<{ children: React.ReactNode }> = ({ childr
       const onError = onlyActive(() => {
         if (!audio.hasAttribute('src')) return;
         cancelCrossfade();
+        if (mobileStream.current) return;
         const isOnline = isAudioStream(audio.src);
         if (isOnline && !blockAutoplayRef.current && !streamRetryRef.current.attempted) {
           reloadStream();
           return;
         }
         const id = isOnline ? new URL(audio.src).searchParams.get('id') : null;
-        if (['vercel', 'desktop', 'mobile'].includes(import.meta.env.MODE) && id && /^[\w-]{11}$/.test(id)) {
+        if (['vercel', 'desktop'].includes(import.meta.env.MODE) && id && /^[\w-]{11}$/.test(id)) {
           const start = streamRetryRef.current.resumeAt ?? lastPlaybackTime.current;
           audio.pause();
           audio.removeAttribute('src');
@@ -425,7 +428,8 @@ export const PlayerProvider: React.FC<{ children: React.ReactNode }> = ({ childr
     blockAutoplayRef.current = true;
     cancelCrossfade();
     embeddedPlayer.current?.pauseVideo();
-    audioRef.current?.pause();
+    if (mobileStream.current) mobileStream.current.pause();
+    else audioRef.current?.pause();
     setIsPlaying(false);
     setIsLoading(false);
     setSleepTimer(null);
@@ -548,6 +552,30 @@ export const PlayerProvider: React.FC<{ children: React.ReactNode }> = ({ childr
       cancelled = true;
     };
   }, [currentSong, cancelCrossfade, ensureWebAudioEq, expireSleepTimer, setDeckLevel, setSleepTimer, setCurrentTime, setStats]);
+
+  useEffect(() => {
+    const audio = audioRef.current;
+    if (import.meta.env.MODE !== 'mobile' || !audio || !currentSong || currentSong.isLocal || embed) return;
+    const recovery = watchMobileStream(audio, currentSong.id, getStreamUrl(currentSong.id), {
+      blocked: () => blockAutoplayRef.current,
+      beforeReload: () => {
+        cancelCrossfade();
+        streamRetryRef.current.resumeAt ??= audio.currentTime || lastPlaybackTime.current;
+        setStreamError(null);
+        setIsLoading(true);
+      },
+      status: (loading, message) => {
+        setIsLoading(loading);
+        setStreamError(message);
+        if (!loading && audio.paused) setIsPlaying(false);
+      },
+    });
+    mobileStream.current = recovery;
+    return () => {
+      recovery.dispose();
+      mobileStream.current = null;
+    };
+  }, [currentSong, embed, cancelCrossfade]);
 
   const nextTrack = useCallback(() => {
     if (queue.length === 0) return;
@@ -752,10 +780,12 @@ export const PlayerProvider: React.FC<{ children: React.ReactNode }> = ({ childr
           return;
         }
         if (audioCtxRef.current?.state === 'suspended') void audioCtxRef.current.resume().catch(() => {});
-        void audioRef.current?.play().catch(() => {});
+        if (mobileStream.current) mobileStream.current.play();
+        else void audioRef.current?.play().catch(() => {});
       });
       navigator.mediaSession.setActionHandler('pause', () => {
         if (embeddedPlayer.current) embeddedPlayer.current.pauseVideo();
+        else if (mobileStream.current) mobileStream.current.pause();
         else audioRef.current?.pause();
       });
       navigator.mediaSession.setActionHandler('nexttrack', nextTrack);
@@ -775,7 +805,8 @@ export const PlayerProvider: React.FC<{ children: React.ReactNode }> = ({ childr
         if (embeddedPlayer.current) embeddedPlayer.current.playVideo();
         else if (audioRef.current?.paused && audioRef.current.hasAttribute('src')) {
           void audioCtxRef.current?.resume().catch(() => {});
-          void audioRef.current.play().catch(() => {});
+          if (mobileStream.current) mobileStream.current.play();
+          else void audioRef.current.play().catch(() => {});
         }
       }
       if (newQueue && newQueue.length > 0) {
@@ -796,7 +827,8 @@ export const PlayerProvider: React.FC<{ children: React.ReactNode }> = ({ childr
         if (embeddedPlayer.current) embeddedPlayer.current.playVideo();
         else {
           if (audioCtxRef.current?.state === 'suspended') void audioCtxRef.current.resume().catch(() => {});
-          void audioRef.current?.play().catch(() => {});
+          if (mobileStream.current) mobileStream.current.play();
+          else void audioRef.current?.play().catch(() => {});
         }
       }
       setQueue((prev) => ({ ...prev, index }));
@@ -832,6 +864,15 @@ export const PlayerProvider: React.FC<{ children: React.ReactNode }> = ({ childr
       streamRetryRef.current = { attempted: false, resumeAt: lastPlaybackTime.current || null };
       audio.src = getStreamUrl(currentSong.id);
       void audio.play().catch(() => setIsLoading(false));
+      return;
+    }
+    if (mobileStream.current) {
+      if (!audio.paused || mobileStream.current.pending) mobileStream.current.pause();
+      else {
+        blockAutoplayRef.current = false;
+        void audioCtxRef.current?.resume().catch(() => {});
+        mobileStream.current.play();
+      }
       return;
     }
     if (audio.paused) {

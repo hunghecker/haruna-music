@@ -1,3 +1,4 @@
+import { VISIONOS_CLIENT, VISIONOS_UA } from '../src/services/audioClient.js';
 import type { IncomingMessage, ServerResponse } from 'node:http';
 
 interface CachedStream {
@@ -29,21 +30,6 @@ function setStreamCache(videoId: string, entry: CachedStream) {
     streamCache.delete(oldest);
   }
 }
-
-const VISIONOS_CLIENT = {
-  clientName: 'VISIONOS',
-  clientVersion: '1.04',
-  clientScreen: 'WATCH',
-  platform: 'MOBILE',
-  osName: 'visionOS',
-  osVersion: '26.6.0.23O770',
-  deviceMake: 'Apple',
-  deviceModel: 'RealityDevice17,1',
-  gl: 'US',
-  hl: 'en',
-  utcOffsetMinutes: 0,
-};
-const VISIONOS_UA = 'com.google.visionos.youtube/1.04(RealityDevice17,1; U; CPU visionOS 26_6_0 like Mac OS X; US)';
 
 async function getVisionOsVisitorId(forceRefresh = false): Promise<string | null> {
   if (!forceRefresh && cachedVisionOsVisitor && cachedVisionOsVisitor.expiresAt > Date.now()) {

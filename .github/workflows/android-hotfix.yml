@@ -19,13 +19,15 @@ jobs:
       - uses: android-actions/setup-android@v3
         with:
           packages: platform-tools platforms;android-36 build-tools;36.0.0
+      - name: Isolate the test install from the user's library
+        run: sed -i 's/vn.id.qhung.harunamusic/vn.id.qhung.harunamusic.recovery/g; s/Haruna Music/Haruna Music Test/g' capacitor.config.ts
       - run: npm ci && npm run desktop:test && npm run mobile:android
       - run: chmod +x android/gradlew && cd android && ./gradlew assembleDebug --no-daemon
       - name: Package APK
         run: |
           mkdir -p release-mobile
           VERSION=$(node -p "require('./package.json').version")
-          cp android/app/build/outputs/apk/debug/app-debug.apk "release-mobile/Haruna-Music-${VERSION}-Android-test.apk"
+          cp android/app/build/outputs/apk/debug/app-debug.apk "release-mobile/Haruna-Music-${VERSION}-Android-recovery-test.apk"
       - name: Enable KVM
         run: |
           echo 'KERNEL=="kvm", GROUP="kvm", MODE="0666", OPTIONS+="static_node=kvm"' | sudo tee /etc/udev/rules.d/99-kvm4all.rules
@@ -35,14 +37,15 @@ jobs:
         env:
           LEGACY_ABORT: '1'
           VERIFY_RELATED: '1'
+          VERIFY_RECOVERY: '1'
         with:
-          api-level: 35
+          api-level: 31
           arch: x86_64
           target: google_apis
           disable-animations: true
           script: |
             adb install release-mobile/*.apk
-            adb shell am start -n vn.id.qhung.harunamusic/.MainActivity
+            adb shell am start -n vn.id.qhung.harunamusic.recovery/.MainActivity
             node mobile/diagnose-android.mjs
       - uses: actions/upload-artifact@v4
         if: always()

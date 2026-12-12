@@ -16,6 +16,7 @@ export const MiniPlayer: React.FC = () => {
     queueIndex,
     isPlaying,
     isLoading,
+    streamError,
     accentColor,
     duration,
     togglePlay,
@@ -40,7 +41,8 @@ export const MiniPlayer: React.FC = () => {
             <ArtworkThumb src={song.thumbnail} alt="" size={40} rounded="50%" />
             <span className="mini-meta">
               <span className="mini-title">{song.title}</span>
-              <span className="mini-artist">{song.artist}</span>
+              <span className="mini-artist">{import.meta.env.MODE === 'mobile' && streamError
+                ? isLoading ? 'Đang chờ mạng…' : 'Bấm Phát để thử lại' : song.artist}</span>
             </span>
           </span>
         )} />

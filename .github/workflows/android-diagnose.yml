@@ -43,7 +43,7 @@ jobs:
           disable-animations: true
           script: |
             adb install "$(find apk -name '*.apk' -print -quit)"
-            adb shell am start -n vn.id.qhung.harunamusic/.MainActivity
+            if adb shell pm path vn.id.qhung.harunamusic.recovery | grep -q package:; then adb shell am start -n vn.id.qhung.harunamusic.recovery/.MainActivity; else adb shell am start -n vn.id.qhung.harunamusic/.MainActivity; fi
             node mobile/diagnose-android.mjs
       - name: Device logs
         if: always()

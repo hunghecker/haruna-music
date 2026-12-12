@@ -17,7 +17,11 @@ let id = 0; const pending = new Map(), events = [];
 ws.onmessage = ({ data }) => {
   const m = JSON.parse(data);
   if (m.id) { pending.get(m.id)?.(m); pending.delete(m.id); }
-  else if (['Runtime.exceptionThrown', 'Runtime.consoleAPICalled', 'Log.entryAdded'].includes(m.method)) events.push(m);
+  // Native HTTP console messages can contain temporary media URLs. Keep only error summaries.
+  else if (m.method === 'Runtime.exceptionThrown') events.push({ method: m.method, message: m.params.exceptionDetails.text });
+  else if (m.method === 'Log.entryAdded' && m.params.entry.level === 'error') {
+    events.push({ method: m.method, message: m.params.entry.text.split('https://')[0] });
+  }
 };
 const send = (method, params = {}) => new Promise((resolve, reject) => {
   const n = ++id; pending.set(n, m => m.error ? reject(Error(m.error.message)) : resolve(m.result));
@@ -43,7 +47,21 @@ try {
   await evaluate(`[...document.querySelectorAll('.song-row')].find(row=>row.textContent.includes('Haruna playback check')).click()`);
   await until(`[...document.querySelectorAll('.song-row')].some(row=>row.textContent.includes('Higo Remix playback fixture'))`);
   await evaluate(`[...document.querySelectorAll('.song-row')].find(row=>row.textContent.includes('Higo Remix playback fixture')).click()`);
-  await sleep(20000);
+  await until('window.__audios.some(a => !a.paused && a.currentTime > 3)');
+  if (process.env.VERIFY_RECOVERY === '1') {
+    const position = await evaluate(`(() => {
+      const audio = window.__audios.find(a => !a.paused);
+      const time = audio.currentTime;
+      window.__beforeReload = audio.src;
+      audio.pause();
+      audio.dispatchEvent(new Event('error'));
+      return time;
+    })()`);
+    await until(`window.__audios.some(a => a.src !== window.__beforeReload && !a.paused && a.currentTime > ${position + 2})`);
+    const restored = await evaluate(`window.__audios.find(a => !a.paused).currentTime`);
+    console.log('Recovered from simulated interruption', { position, restored });
+    if (await evaluate('document.querySelector("iframe") !== null')) throw Error('Unexpected video fallback');
+  } else await sleep(10000);
   if (process.env.VERIFY_RELATED === '1') {
     await evaluate(`document.querySelector('button[aria-label^="Mở trình phát:"]').click()`);
     await evaluate(`[...document.querySelectorAll('button')].find(b=>b.getAttribute('aria-label')?.startsWith('Hàng đợi (')).click()`);
@@ -56,7 +74,7 @@ try {
   }
 
 } catch (e) { failure = String(e); }
-const state = await evaluate(`({text:document.body.innerText,rootChildren:document.getElementById('root')?.children.length,ua:navigator.userAgent,mediaSession:'mediaSession' in navigator,metadata:typeof MediaMetadata,audios:window.__audios?.map(a=>({src:a.src,paused:a.paused,time:a.currentTime,ready:a.readyState,error:a.error?.message})),iframes:[...document.querySelectorAll('iframe')].map(f=>f.src)})`);
+const state = await evaluate(`({text:document.body.innerText,rootChildren:document.getElementById('root')?.children.length,ua:navigator.userAgent,mediaSession:'mediaSession' in navigator,metadata:typeof MediaMetadata,audios:window.__audios?.map(a=>({src:a.src ? new URL(a.src).pathname : '',paused:a.paused,time:a.currentTime,ready:a.readyState,error:a.error?.code})),iframes:[...document.querySelectorAll('iframe')].map(f=>f.src)})`);
 writeFileSync('android-report/report.json', JSON.stringify({ failure, state, events }, null, 2));
 const screenshot = await send('Page.captureScreenshot');
 writeFileSync('android-report/screen.png', Buffer.from(screenshot.data, 'base64'));

@@ -1,3 +1,4 @@
+import { version } from '../../package.json';
 import React, { useState } from 'react';
 import { ChevronLeft, ChevronRight, Pencil, Settings as SettingsIcon, CalendarDays } from 'lucide-react';
 import { ArtworkThumb, HarunaLogo } from '../components/MochyIcons';
@@ -203,7 +204,7 @@ export const MochyScreen: React.FC<MochyScreenProps> = ({ onOpenSettings }) => {
       <div className="mochy-version-card">
         <div className="version-title">Phiên bản & thông tin ứng dụng</div>
         <div className="version-row">
-          <span className="version-num">8.5.2</span>
+          <span className="version-num">{version}</span>
           <button type="button" className="pill-btn subtle" onClick={onOpenSettings}>
             Giới thiệu & Cài đặt
           </button>

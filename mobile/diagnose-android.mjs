@@ -53,19 +53,27 @@ try {
       const audio = window.__audios.find(a => !a.paused);
       const time = audio.currentTime;
       window.__beforeReload = audio.src;
+      audio.addEventListener('playing', () => { window.__resumedAt = audio.currentTime; }, { once: true });
       audio.pause();
       audio.dispatchEvent(new Event('error'));
       return time;
     })()`);
     await until(`window.__audios.some(a => a.src !== window.__beforeReload && !a.paused && a.currentTime > ${position + 2})`);
     const restored = await evaluate(`window.__audios.find(a => !a.paused).currentTime`);
-    console.log('Recovered from simulated interruption', { position, restored });
+    const resumedAt = await evaluate('window.__resumedAt');
+    if (!Number.isFinite(resumedAt) || resumedAt < position - 0.5) throw Error('Playback restarted at the beginning');
+    console.log('Recovered from simulated interruption', { position, resumedAt, restored });
     if (await evaluate('document.querySelector("iframe") !== null')) throw Error('Unexpected video fallback');
   } else await sleep(10000);
   if (process.env.VERIFY_RELATED === '1') {
     await evaluate(`document.querySelector('button[aria-label^="Mở trình phát:"]').click()`);
     await evaluate(`[...document.querySelectorAll('button')].find(b=>b.getAttribute('aria-label')?.startsWith('Hàng đợi (')).click()`);
     await until('document.querySelector(".fp-queue .related-row")');
+    const transparent = await evaluate(`(() => {
+      const style = getComputedStyle(document.querySelector('.full-player'));
+      return style.backgroundImage === 'none' && style.backgroundColor === 'rgba(0, 0, 0, 0)';
+    })()`);
+    if (transparent) throw Error('Queue overlays the library without a background');
     const before = await evaluate(`({count:document.querySelectorAll('.queue-list > li').length,current:document.querySelector('.queue-track[aria-current=true]')?.textContent})`);
     await evaluate(`document.querySelector('.fp-queue .related-row > button[aria-label^="Thêm vào hàng đợi:"]').click()`);
     await until(`document.querySelectorAll('.queue-list > li').length===${before.count + 1}`);

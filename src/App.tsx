@@ -22,6 +22,7 @@ const MochyShell: React.FC = () => {
   const [menuSong, setMenuSong] = useState<Song | null>(null);
 
   const currentBrowseId = browseStack[browseStack.length - 1] || null;
+  const playerClass = import.meta.env.MODE === 'mobile' ? ' has-mini-player' : ' has-mini-player has-lyric-island';
 
   const openBrowse = (browseId: string) => {
     setBrowseStack((prev) => [...prev, browseId]);
@@ -34,7 +35,7 @@ const MochyShell: React.FC = () => {
 
   return (
     <div className={`mochy-app blur-${settings.glassBlur}`} data-theme={settings.theme === 'light' ? 'light' : 'dark'}>
-      <main className={`mochy-main${currentSong ? import.meta.env.MODE === 'mobile' ? ' has-mini-player' : ' has-mini-player has-lyric-island' : ''}`}>
+      <main className={`mochy-main${currentSong ? playerClass : ''}`}>
         {currentBrowseId === SPOTIFY_VIETNAM_CHART ? (
           <SpotifyChartScreen onBack={() => setBrowseStack(prev => prev.slice(0, -1))} onOpenMenu={setMenuSong} />
         ) : currentBrowseId ? (

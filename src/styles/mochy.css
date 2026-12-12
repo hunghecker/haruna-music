@@ -2344,6 +2344,7 @@ body,
   margin: 0 -18px -55px;
   z-index: -1;
   transform: none;
+  -webkit-mask-image: linear-gradient(#000 66%, transparent);
   mask-image: linear-gradient(#000 66%, transparent);
 }
 .fp-flagship .fp-art,
@@ -2732,3 +2733,18 @@ body,
 .related-track:hover .related-play, .related-track:focus-visible .related-play { opacity: 1; }
 .related-track:focus-visible, .related-row > button:focus-visible { outline: 2px solid var(--primary); outline-offset: 2px; }
 @media (min-width: 900px) { .home-related .related-list { grid-template-columns: 1fr 1fr; } }
+
+/* Older Android WebViews drop gradients containing unsupported color-mix() after resolving var(). */
+@supports not (color: color-mix(in srgb, white, black)) {
+  .full-player-flagship { background: radial-gradient(ellipse at 50% 12%, var(--player-accent), #09090b 70%); }
+  [data-theme='light'] .full-player { background: var(--bg); }
+  .studio { background: var(--surface); }
+  .mini-player, [data-theme='light'] .mini-player { background: var(--glass-bg); }
+}
+@supports not (height: 100dvh) {
+  .mochy-app, .fp-inner { min-height: 100vh; }
+  .fp-flagship .fp-art-wrap { height: clamp(245px, 53vh, 545px); }
+  .fp-poster-wrap .poster-art-card { height: clamp(255px, 49vh, 470px); }
+  .studio { --card-width: min(74vw, 38vh, 375px); }
+  .lyrics-timed { padding-block: 22vh 35vh; }
+}

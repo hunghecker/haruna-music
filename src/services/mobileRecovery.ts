@@ -86,6 +86,7 @@ export function watchMobileStream(audio: HTMLAudioElement, id: string, hosted: s
   }
 
   function onPlay() {
+    if (audio.paused) return;
     wanted = true;
     watch();
   }

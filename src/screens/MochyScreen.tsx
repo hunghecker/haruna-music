@@ -40,7 +40,7 @@ export const MochyScreen: React.FC<MochyScreenProps> = ({ onOpenSettings }) => {
 
   if (showStats) {
     return (
-      <div className="screen mochy-profile-screen">
+      <div key="stats" className="screen mochy-profile-screen">
         <header className="screen-header">
           <button type="button" className="icon-btn" onClick={() => setShowStats(false)} aria-label="Back">
             <ChevronLeft size={22} />

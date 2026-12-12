@@ -23,12 +23,13 @@ export function PlayerStudio({ initial, accent, tone, renderStyle, onClose, onAp
   const [brightness, setBrightness] = useState(tone);
   const rail = useRef<HTMLDivElement>(null);
   const initialIndex = useRef(index);
-  const select = (next: number) => {
+  const select = (next: number, animate = true) => {
     const card = rail.current?.children[next] as HTMLElement | undefined;
-    card?.scrollIntoView({ block: 'nearest', inline: 'center', behavior: 'instant' });
+    const smooth = animate && Math.abs(next - index) === 1 && !window.matchMedia('(prefers-reduced-motion: reduce)').matches;
+    card?.scrollIntoView({ block: 'nearest', inline: 'center', behavior: smooth ? 'smooth' : 'auto' });
     setIndex(next);
   };
-  useEffect(() => { select(initialIndex.current); }, []);
+  useEffect(() => { select(initialIndex.current, false); }, []);
   return (
     <section className="studio" aria-label="Kiểu giao diện" style={{ '--player-accent': accent, '--cover-tone': brightness / 100 } as CSSProperties}
       onKeyDown={e => {
@@ -48,7 +49,7 @@ export function PlayerStudio({ initial, accent, tone, renderStyle, onClose, onAp
         });
         setIndex(nearest);
       }}>
-        {styles.map((style, i) => <article key={style} className={'studio-card studio-' + style} onClick={() => select(i)}>
+        {styles.map((style, i) => <article key={style} data-selected={i === index} className={'studio-card studio-' + style} onClick={() => select(i)}>
           <div inert className="studio-preview">{renderStyle(style)}</div>
         </article>)}
       </div>

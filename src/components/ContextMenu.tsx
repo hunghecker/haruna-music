@@ -1,4 +1,5 @@
-import React, { useRef, useState } from 'react';
+import { usePanelPresence } from '../hooks/usePanelPresence';
+import React, { useLayoutEffect, useRef, useState } from 'react';
 import { Disc3, Heart, ListPlus, ListVideo, Play, Plus, Radio, User, X } from 'lucide-react';
 import { usePlayer } from '../context/PlayerContext';
 import type { Song } from '../types/music';
@@ -10,7 +11,8 @@ interface ContextMenuProps {
   onNavigateBrowse?: (browseId: string) => void;
 }
 
-export const ContextMenu: React.FC<ContextMenuProps> = ({ song, onClose, onNavigateBrowse }) => {
+export const ContextMenu: React.FC<ContextMenuProps> = ({ song: selected, onClose, onNavigateBrowse }) => {
+  const song = usePanelPresence(selected);
   const {
     playSong,
     startRadio,
@@ -27,19 +29,23 @@ export const ContextMenu: React.FC<ContextMenuProps> = ({ song, onClose, onNavig
   const [radioStatus, setRadioStatus] = useState<'loading' | 'empty' | null>(null);
   const radioUiRequest = useRef(0);
 
+  useLayoutEffect(() => {
+    if (!selected) return;
+    setRadioStatus(null);
+    setPickingPlaylist(false);
+    setNewPlName('');
+  }, [selected]);
+
   if (!song) return null;
   const liked = isLiked(song.id);
 
   const handleClose = () => {
     radioUiRequest.current += 1;
-    setRadioStatus(null);
-    setPickingPlaylist(false);
-    setNewPlName('');
     onClose();
   };
 
   return (
-    <div className="sheet-backdrop" onClick={handleClose}>
+    <div className="sheet-backdrop" inert={!selected} data-closing={!selected || undefined} onClick={handleClose}>
       <div className="context-sheet glass-surface" onClick={(e) => e.stopPropagation()}>
         <div className="context-header">
           <ArtworkThumb src={song.thumbnail} alt={song.title} size={48} rounded="10px" />
@@ -47,7 +53,7 @@ export const ContextMenu: React.FC<ContextMenuProps> = ({ song, onClose, onNavig
             <div className="song-title">{song.title}</div>
             <div className="song-sub">{song.artist}</div>
           </div>
-          <button type="button" className="icon-btn" onClick={handleClose}>
+          <button type="button" className="icon-btn" aria-label="Đóng menu" onClick={handleClose}>
             <X size={20} />
           </button>
         </div>
@@ -151,7 +157,7 @@ export const ContextMenu: React.FC<ContextMenuProps> = ({ song, onClose, onNavig
             )}
           </div>
         ) : (
-          <div className="context-actions">
+          <div className="context-actions" key="pick-playlist">
             <div className="new-pl-row">
               <input
                 type="text"

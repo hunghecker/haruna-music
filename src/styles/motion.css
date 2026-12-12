@@ -1,0 +1,125 @@
+/* One moving selection per control. The first grid cell supplies its exact bounds. */
+.mochy-app {
+  --ease-arrive: cubic-bezier(.2, .8, .2, 1);
+  --ease-settle: cubic-bezier(.2, .9, .32, 1.13);
+  --selection: rgba(255, 255, 255, .15);
+}
+.mochy-app[data-theme="light"] { --selection: var(--surface-variant); }
+.bottom-nav, .fp-tabs {
+  position: relative;
+  isolation: isolate;
+  gap: var(--tab-gap);
+}
+.bottom-nav::before, .fp-tabs::before {
+  content: "";
+  position: absolute;
+  grid-area: 1 / 1 / 2 / 2;
+  inset: 0;
+  z-index: -1;
+  border-radius: inherit;
+  pointer-events: none;
+  background: var(--selection);
+  box-shadow: inset 0 1px 0 rgba(255, 255, 255, .12);
+  transform: translateX(calc(var(--selected) * (100% + var(--tab-gap))));
+}
+.full-player[data-closing], .sheet-backdrop[data-closing] { pointer-events: none; }
+
+@media (prefers-reduced-motion: no-preference) {
+  .bottom-nav::before, .fp-tabs::before {
+    transition: transform 290ms var(--ease-settle);
+  }
+  .nav-item > :is(svg, img), .fp-tabs button > svg {
+    transition: transform 230ms var(--ease-settle);
+  }
+  .nav-item.active > :is(svg, img), .fp-tabs button[aria-pressed="true"] > svg {
+    transform: translateY(-1px) scale(1.08);
+  }
+
+  .screen { animation: content-in 250ms var(--ease-arrive); }
+  .search-results, .suggestions-list, .lib-section, .screen > .songs-list,
+  .detail-hero, .recap-page, .album-import-form, .edit-name-box, .context-actions > .new-pl-row,
+  .fp-inner > :is(.fp-main, .fp-lyrics, .fp-queue) {
+    animation: content-in 200ms var(--ease-arrive);
+  }
+  .recap-bar-wrap > span {
+    transform-origin: bottom;
+    animation: bar-in 430ms var(--ease-arrive);
+  }
+  .mini-player { animation: panel-in 290ms var(--ease-settle); }
+  .full-player { animation: panel-in 300ms var(--ease-arrive); }
+  .sheet-backdrop { animation: scrim-in 180ms ease-out; }
+  .context-sheet { animation: panel-in 255ms var(--ease-arrive); }
+  .studio { animation: content-in 230ms var(--ease-arrive); }
+  .eq-drawer, .playback-tools, .studio-adjust {
+    animation: tools-in 205ms var(--ease-arrive);
+    transform-origin: 85% 0;
+  }
+  .sheet-backdrop[data-closing] { animation: scrim-out 160ms ease-in both; }
+  .full-player[data-closing], .sheet-backdrop[data-closing] .context-sheet {
+    animation: panel-out 160ms ease-in both;
+  }
+
+  .studio-card {
+    transition: transform 240ms var(--ease-arrive), opacity 180ms ease;
+  }
+  .studio-card[data-selected="false"] { transform: scale(.94); opacity: .66; }
+  .studio-dot::after { transition: transform 210ms var(--ease-settle), background 150ms; }
+  .studio-dot[aria-pressed="true"]::after { transform: scale(1.35); }
+  .studio-preview * { animation: none !important; }
+
+  .mochy-app :is(.icon-btn, .pill-btn, .chip-btn, .fp-play-btn, .vc-btn, .gacha-btn,
+    .context-btn, .nav-item, .fp-tabs button, .segmented button, .mochy-stat-card, .studio footer button) {
+    transition: transform 175ms var(--ease-settle), background-color 150ms, color 150ms;
+  }
+  .mochy-app :is(.icon-btn, .pill-btn, .chip-btn, .fp-play-btn, .vc-btn, .gacha-btn,
+    .context-btn, .nav-item, .fp-tabs button, .segmented button, .mochy-stat-card, .studio footer button):enabled:active {
+    transform: scale(.94);
+    transition-duration: 80ms;
+  }
+  .full-player :is(.liked, [aria-pressed="true"]) > .lucide-heart {
+    animation: heart-beat 360ms var(--ease-arrive);
+  }
+  :is(.fp-play-btn, .vc-btn, .ipod-play, .mini-controls, .island-play) :is(.lucide-play, .lucide-pause) {
+    animation: icon-in 170ms var(--ease-settle);
+  }
+  .media-card > :is(.art-img, .art-placeholder), .song-thumb-wrap, .related-art {
+    transition: transform 190ms var(--ease-arrive);
+  }
+  .media-card:active > :is(.art-img, .art-placeholder), .song-row:active .song-thumb-wrap,
+  .related-track:active .related-art { transform: scale(.95); transition-duration: 80ms; }
+}
+
+@media (hover: hover) and (pointer: fine) and (prefers-reduced-motion: no-preference) {
+  .media-card:hover:not(:active) > :is(.art-img, .art-placeholder) { transform: translateY(-2px) scale(.98); }
+  .song-row:hover:not(:active) .song-thumb-wrap, .related-track:hover:not(:active) .related-art {
+    transform: scale(1.05);
+  }
+}
+@media (prefers-reduced-motion: reduce) {
+  .mochy-app *, .mochy-app *::before, .mochy-app *::after {
+    animation: none !important;
+    transition: none !important;
+    scroll-behavior: auto !important;
+  }
+}
+
+@keyframes content-in {
+  from { opacity: .25; transform: translateY(10px); }
+}
+@keyframes panel-in {
+  from { opacity: 0; transform: translateY(36px) scale(.985); }
+  to { opacity: 1; transform: none; }
+}
+@keyframes panel-out { to { opacity: 0; transform: translateY(28px) scale(.99); } }
+@keyframes scrim-out { to { opacity: 0; } }
+@keyframes tools-in {
+  from { opacity: 0; transform: translateY(-6px) scale(.98); }
+}
+@keyframes scrim-in { from { opacity: 0; } to { opacity: 1; } }
+@keyframes bar-in { from { transform: scaleY(0); } }
+@keyframes icon-in { from { opacity: .4; transform: scale(.7); } }
+@keyframes heart-beat {
+  0% { transform: scale(.85); }
+  42% { transform: scale(1.28); }
+  72% { transform: scale(.95); }
+}

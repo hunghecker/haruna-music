@@ -337,6 +337,7 @@ body,
   padding-bottom: 10px;
 }
 .eq-bars span {
+  transform-origin: bottom;
   width: 3px;
   height: 6px;
   background: #ffffff;
@@ -352,8 +353,8 @@ body,
   animation-delay: 0.4s;
 }
 @keyframes eqBounce {
-  from { height: 5px; }
-  to { height: 20px; }
+  from { transform: scaleY(.85); }
+  to { transform: scaleY(3.3); }
 }
 
 .song-meta {
@@ -557,9 +558,9 @@ body,
 
 .bottom-nav {
   display: grid;
-  grid-template-columns: repeat(4, 1fr);
+  grid-template-columns: repeat(4, minmax(0, 1fr));
   min-height: 64px;
-  gap: 3px;
+  --tab-gap: 3px;
   padding: 6px;
   box-shadow: 0 8px 28px rgba(0, 0, 0, 0.5);
 }
@@ -580,7 +581,6 @@ body,
   transition: background-color 0.18s, color 0.18s;
 }
 .nav-item.active {
-  background: rgba(255, 255, 255, 0.13);
   color: var(--text);
 }
 .mini-open:focus-visible,
@@ -622,17 +622,12 @@ body,
   overflow-y: auto;
   overscroll-behavior: contain;
   background: radial-gradient(ellipse at 50% 12%, var(--player-accent), #09090b 66%, #000);
-  animation: slideUp 0.24s cubic-bezier(0.2, 0.8, 0.2, 1);
   transition: --player-accent 360ms ease;
 }
 @media (prefers-reduced-motion: reduce) {
   .song-carousel-entering, .song-carousel-leaving { animation: none; }
   .song-carousel-leaving { display: none; }
   .mini-player, .full-player { transition: none; }
-}
-@keyframes slideUp {
-  from { transform: translateY(40px); opacity: 0; }
-  to { transform: translateY(0); opacity: 1; }
 }
 .fp-inner {
   width: 100%;
@@ -650,10 +645,11 @@ body,
   justify-content: space-between;
 }
 .fp-tabs {
-  display: flex;
+  display: grid;
+  grid-template-columns: repeat(3, 1fr);
   flex-shrink: 0;
   padding: 3px;
-  gap: 2px;
+  --tab-gap: 2px;
 }
 .fp-tabs button {
   display: grid;
@@ -667,7 +663,6 @@ body,
   cursor: pointer;
 }
 .fp-tabs button[aria-pressed='true'] {
-  background: rgba(255, 255, 255, 0.16);
   color: var(--text);
 }
 .fp-handle {
@@ -1106,6 +1101,7 @@ body,
 .context-sheet {
   width: 100%;
   max-width: 520px;
+  max-height: 90vh;
   max-height: 90dvh;
   overflow-y: auto;
   border-radius: 22px 22px 0 0;
@@ -2295,7 +2291,7 @@ body,
 [data-theme='light'] :is(.stats-big, .icon-btn.active-accent) { color: var(--text); }
 [data-theme='light'] .id-card-watermark { color: rgba(26, 47, 71, 0.06); }
 
-[data-theme='light'] :is(.id-edit-btn, .nav-item.active, .song-row.is-current, .fp-tabs button[aria-pressed='true']) {
+[data-theme='light'] :is(.id-edit-btn, .song-row.is-current) {
   background: var(--surface-variant);
   color: var(--text);
 }

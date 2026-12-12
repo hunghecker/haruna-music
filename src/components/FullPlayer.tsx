@@ -1,3 +1,4 @@
+import { usePanelPresence } from '../hooks/usePanelPresence';
 import { anySignal, timeoutSignal } from '../services/abort';
 import React, { useEffect, useMemo, useRef, useState } from 'react';
 import {
@@ -86,6 +87,7 @@ export const FullPlayer: React.FC = () => {
   } = usePlayer();
 
   const [tab, setTab] = useState<PlayerTab>('player');
+  const panelVisible = usePanelPresence(isPlayerOpen ? true : null);
   const currentTime = usePlaybackTime(Boolean(currentSong) && ((isPlayerOpen && tab !== 'queue') || !isPlaying));
   const [showEq, setShowEq] = useState(false);
   const [showStylePicker, setShowStylePicker] = useState(false);
@@ -204,7 +206,7 @@ export const FullPlayer: React.FC = () => {
   }, [activeLyricIdx, tab, isPlayerOpen, showStylePicker, followsLyrics, songId]);
 
   if (!currentSong) return null;
-  if (!isPlayerOpen) return mobile ? null : <LyricIsland
+  if (!panelVisible) return mobile ? null : <LyricIsland
     line={lyrics?.synced[activeLyricIdx]} nextLine={lyrics?.synced[activeLyricIdx + 1]} offset={offset}
   />;
 
@@ -216,7 +218,8 @@ export const FullPlayer: React.FC = () => {
 
   const flagship = settings.playerStyle === 'flagship';
   const pages = (
-    <div className="fp-tabs glass-pill" role="group" aria-label="Chế độ xem trình phát">
+    <div className="fp-tabs glass-pill" role="group" aria-label="Chế độ xem trình phát"
+      style={{ '--selected': ['player', 'lyrics', 'queue'].indexOf(tab) } as React.CSSProperties}>
       <button type="button" aria-pressed={tab === 'player'} onClick={() => setTab('player')} aria-label="Đang phát">
         <Music2 size={16} />
       </button>
@@ -419,7 +422,7 @@ export const FullPlayer: React.FC = () => {
                 type="button"
                 className={`icon-btn like-btn ${liked ? 'liked' : ''}`}
                 onClick={() => toggleLike(currentSong)}
-                aria-label="Like song"
+                aria-label="Like song" aria-pressed={liked}
               >
                 <Heart size={22} fill={liked ? 'currentColor' : 'none'} />
               </button>
@@ -521,6 +524,7 @@ export const FullPlayer: React.FC = () => {
 
   return (
     <div
+      inert={!isPlayerOpen} data-closing={!isPlayerOpen || undefined}
       className={`full-player fp-mode-${settings.playerStyle}${flagship ? ' full-player-flagship' : ''}`}
       style={{ '--player-accent': accentColor, '--cover-tone': (settings.playerTone ?? 100) / 100 } as React.CSSProperties}
     >

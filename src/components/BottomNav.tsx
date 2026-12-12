@@ -17,7 +17,8 @@ export const BottomNav: React.FC<BottomNavProps> = ({ activeTab, onSelect }) => 
   ];
 
   return (
-    <nav className="bottom-nav glass-pill" aria-label="Điều hướng chính">
+    <nav className="bottom-nav glass-pill" aria-label="Điều hướng chính"
+      style={{ '--selected': items.findIndex(item => item.id === activeTab) } as React.CSSProperties}>
       {items.map((item) => {
         const active = activeTab === item.id;
         return (

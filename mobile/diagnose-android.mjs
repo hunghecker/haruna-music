@@ -36,6 +36,20 @@ const until = async expression => {
   for (let i = 0; i < 90; i++) { const value = await evaluate(`!!(${expression})`); if (value) return value; await sleep(500); }
   throw Error('Timed out: ' + expression);
 };
+// Check the actual grid geometry on the device, including fractional widths.
+const checkSelection = async selector => {
+  const aligned = await evaluate(`(async () => {
+    const group = document.querySelector('${selector}');
+    const active = group.querySelector('[aria-current="page"], [aria-pressed="true"]');
+    await Promise.all(group.getAnimations().map(a => a.finished.catch(() => {})));
+    const pill = getComputedStyle(group, '::before');
+    const offset = new DOMMatrixReadOnly(pill.transform).m41;
+    return Math.abs(offset - (active.offsetLeft - group.firstElementChild.offsetLeft)) < 1.5
+      && Math.abs(parseFloat(pill.width) - active.offsetWidth) < 1.5;
+  })()`);
+  if (!aligned) throw Error('Selection does not match the active tab in ' + selector);
+  console.log('Active tab aligned:', selector);
+};
 let failure;
 try {
   await send('Runtime.enable'); await send('Log.enable'); await send('Page.enable');
@@ -66,9 +80,11 @@ try {
     if (await evaluate('document.querySelector("iframe") !== null')) throw Error('Unexpected video fallback');
   } else await sleep(10000);
   if (process.env.VERIFY_RELATED === '1') {
+    await checkSelection('.bottom-nav');
     await evaluate(`document.querySelector('button[aria-label^="Mở trình phát:"]').click()`);
     await evaluate(`[...document.querySelectorAll('button')].find(b=>b.getAttribute('aria-label')?.startsWith('Hàng đợi (')).click()`);
     await until('document.querySelector(".fp-queue .related-row")');
+    await checkSelection('.fp-tabs');
     const transparent = await evaluate(`(() => {
       const style = getComputedStyle(document.querySelector('.full-player'));
       return style.backgroundImage === 'none' && style.backgroundColor === 'rgba(0, 0, 0, 0)';
@@ -79,6 +95,12 @@ try {
     await until(`document.querySelectorAll('.queue-list > li').length===${before.count + 1}`);
     const current = await evaluate(`document.querySelector('.queue-track[aria-current=true]')?.textContent`);
     if (current !== before.current) throw Error('Adding a recommendation interrupted current playback');
+    await evaluate(`document.querySelector('[aria-label="Minimize player"]').click()`);
+    await evaluate(`document.querySelector('.mini-open').click()`);
+    await sleep(400);
+    if (!await evaluate(`document.querySelector('.full-player:not([inert]) .fp-queue') !== null`)) {
+      throw Error('A pending close dismissed the reopened queue');
+    }
   }
 
 } catch (e) { failure = String(e); }

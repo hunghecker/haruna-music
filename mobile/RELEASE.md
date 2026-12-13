@@ -1,8 +1,8 @@
-## Haruna Music 1.3.1
+## Haruna Music 1.3.2
 
-- Thanh điều hướng trượt theo tab. Trình phát, menu, lời bài hát và hàng đợi có hiệu ứng chuyển cảnh mới, tôn trọng chế độ giảm chuyển động của hệ thống.
-- Android thử khôi phục vị trí phát khi mất kết nối và có phương án dự phòng khi API nhạc gặp sự cố. Cải thiện hiển thị hàng đợi trên WebView cũ.
-- Giữ đề xuất nhạc và tự phát tiếp trên cả hai nền tảng. Dynamic Island chỉ có trên Windows.
+- **Android** giảm hiện tượng ngắt tiếng ở khoảng giây thứ 3 khi nghe nhạc trực tuyến. Ứng dụng bắt đầu phát ngay khi tải đủ 6 giây nhạc hoặc tải hết bài ngắn hơn. Nếu mạng chậm, ứng dụng chờ tối đa 3,2 giây trước khi yêu cầu phát.
+- Khi bạn tạm dừng hoặc đổi bài trong lúc tải, ứng dụng hủy lệnh phát đang chờ của bài cũ.
+- **Windows x64** giữ các tính năng của bản 1.3.1, gồm Dynamic Island và đề xuất bài hát.
 
 ## Tải về
 

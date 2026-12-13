@@ -114,6 +114,52 @@ async function fixture(request = async () => visitor) {
   return { audio, recovery, states, loads, timers, fire, navigator, window, error: () => audio.dispatchEvent(new Event('error')) };
 }
 
+test('Android waits for contiguous audio through the first burst, then plays once', async () => {
+  const f = await fixture();
+  let end = 3.2;
+  Object.assign(f.audio, { paused: true, currentTime: 0, playbackRate: 1, duration: 90,
+    buffered: { length: 2, start: i => i ? 40 : 0, end: i => i ? 90 : end } });
+  let plays = 0;
+  f.audio.addEventListener('play', () => plays++);
+  f.recovery.start();
+  for (const event of ['pause', 'canplay', 'waiting', 'progress']) f.audio.dispatchEvent(new Event(event));
+  assert.equal(f.recovery.pending, true);
+  assert.equal(plays, 0);
+  end = 6;
+  for (const event of ['progress', 'canplay', 'playing']) f.audio.dispatchEvent(new Event(event));
+  assert.equal(f.recovery.pending, false);
+  assert.equal(plays, 1);
+  assert.equal(f.timers.size, 0);
+  assert.equal(f.loads.length, 0);
+  f.recovery.dispose();
+});
+
+test('Android starts short tracks immediately and bounds the wait for restricted preload', async () => {
+  for (const duration of [3, 180]) {
+    const f = await fixture();
+    Object.assign(f.audio, { paused: true, currentTime: 0, playbackRate: 1, duration,
+      buffered: { length: 1, start: () => 0, end: () => 3 } });
+    f.recovery.start();
+    if (duration > 3) await f.fire(3200);
+    assert.equal(f.audio.paused, false);
+    f.recovery.dispose();
+  }
+});
+
+test('pause, track change and stream errors cancel Android startup', async () => {
+  for (const action of ['pause', 'dispose', 'error']) {
+    const f = await fixture();
+    Object.assign(f.audio, { paused: true, buffered: { length: 0 } });
+    f.recovery.start();
+    if (action === 'error') f.error();
+    else f.recovery[action]();
+    f.audio.dispatchEvent(new Event('progress'));
+    assert.equal(f.audio.paused, true);
+    assert.deepEqual([...f.timers.values()], action === 'error' ? [400] : []);
+    f.recovery.dispose();
+  }
+});
+
 test('stalled playback switches to audio, refreshes the host once, then stops without skipping', async () => {
   const f = await fixture(async o => o.url.includes('visitor_id') ? visitor : player('OK', media));
   await f.fire(12000);

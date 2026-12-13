@@ -279,7 +279,9 @@ export const PlayerProvider: React.FC<{ children: React.ReactNode }> = ({ childr
         setIsPlaying(false);
       });
       const onWaiting = onlyActive(() => setIsLoading(true));
-      const onCanPlay = onlyActive(() => setIsLoading(false));
+      const onCanPlay = onlyActive(() => {
+        if (!mobileStream.current?.pending) setIsLoading(false);
+      });
       const onError = onlyActive(() => {
         if (!audio.hasAttribute('src')) return;
         cancelCrossfade();
@@ -543,6 +545,8 @@ export const PlayerProvider: React.FC<{ children: React.ReactNode }> = ({ childr
       if (audioCtxRef.current?.state === 'suspended') {
         audioCtxRef.current.resume().catch(() => {});
       }
+      // Online Android playback starts in the stream controller below.
+      if (import.meta.env.MODE === 'mobile' && !currentSong.isLocal) return;
       audio.play().catch(() => {
         if (!cancelled) setIsLoading(false);
       });
@@ -571,6 +575,7 @@ export const PlayerProvider: React.FC<{ children: React.ReactNode }> = ({ childr
       },
     });
     mobileStream.current = recovery;
+    recovery.start();
     return () => {
       recovery.dispose();
       mobileStream.current = null;

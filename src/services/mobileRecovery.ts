@@ -12,8 +12,10 @@ export function watchMobileStream(audio: HTMLAudioElement, id: string, hosted: s
   let recovery: AbortController | undefined;
   let wanted = !audio.paused;
   let failed = false;
+  let buffering = false;
 
   function clear() {
+    buffering = false;
     window.clearTimeout(timer);
     timer = undefined;
     recovery?.abort();
@@ -32,9 +34,43 @@ export function watchMobileStream(audio: HTMLAudioElement, id: string, hosted: s
     if (!wanted || controls.blocked()) return;
     controls.beforeReload();
     audio.src = src;
+    playAudio();
+  }
+
+  function playAudio() {
     void audio.play().catch(() => {
       if (!audio.error && audio.paused && wanted && !recovery) pause();
     });
+  }
+
+  function begin() {
+    if (!buffering) return;
+    clear();
+    if (wanted && !controls.blocked()) playAudio();
+  }
+
+  function checkBuffer() {
+    if (!buffering) return;
+    const ranges = audio.buffered;
+    const position = audio.currentTime;
+    for (let i = 0; i < ranges.length; i++) {
+      if (ranges.start(i) > position + 0.05) break;
+      const end = ranges.end(i);
+      if (end - position >= 6 * audio.playbackRate || end >= audio.duration - 0.05) {
+        begin();
+        return;
+      }
+    }
+  }
+
+  // A WebView can signal canplay with just the first few seconds downloaded.
+  // Use the existing preload, with a deadline if the device limits preloading.
+  function start() {
+    if (!audio.paused || controls.blocked()) return;
+    clear();
+    wanted = buffering = true;
+    timer = window.setTimeout(begin, 3200);
+    checkBuffer();
   }
 
   function refreshHost() {
@@ -87,6 +123,7 @@ export function watchMobileStream(audio: HTMLAudioElement, id: string, hosted: s
 
   function onPlay() {
     if (audio.paused) return;
+    if (buffering) clear();
     wanted = true;
     watch();
   }
@@ -99,19 +136,21 @@ export function watchMobileStream(audio: HTMLAudioElement, id: string, hosted: s
   }
 
   function onWaiting() {
-    if (recovery || !wanted) return;
+    if (buffering || recovery || !wanted) return;
     clear();
     watch();
   }
 
   function onPause() {
-    if (audio.paused && !audio.error && !recovery) {
+    // The previous song's pause can arrive after the deck is reused.
+    if (!buffering && audio.paused && !audio.error && !recovery) {
       wanted = false;
       clear();
     }
   }
 
   function play() {
+    if (buffering) return;
     wanted = true;
     if (failed || audio.error) {
       clear();
@@ -122,11 +161,12 @@ export function watchMobileStream(audio: HTMLAudioElement, id: string, hosted: s
   }
 
   const events = { error: recover, play: onPlay, playing: onPlaying, waiting: onWaiting,
+    loadedmetadata: checkBuffer, progress: checkBuffer, canplay: checkBuffer, suspend: checkBuffer,
     stalled: watch, pause: onPause, ended: onPause };
   for (const [name, listener] of Object.entries(events)) audio.addEventListener(name, listener);
   watch();
   return {
-    play, pause, get pending() { return Boolean(recovery); },
+    start, play, pause, get pending() { return buffering || Boolean(recovery); },
     dispose() {
       wanted = false;
       clear();

@@ -53,7 +53,22 @@ const checkSelection = async selector => {
 let failure;
 try {
   await send('Runtime.enable'); await send('Log.enable'); await send('Page.enable');
-  await send('Page.addScriptToEvaluateOnNewDocument', { source: `${process.env.LEGACY_ABORT === '1' ? 'delete AbortSignal.any;delete AbortSignal.timeout;delete AbortSignal.prototype.throwIfAborted;' : ''}localStorage.setItem('mochy_playlists_v1',JSON.stringify([{id:'android-playback-check',name:'Haruna playback check',createdAt:1,songs:[{id:'nlsvcTYXUAE',title:'Higo Remix playback fixture',artist:'Ngô Lan Hương',thumbnail:'https://i.ytimg.com/vi/nlsvcTYXUAE/hqdefault.jpg',duration:160,isMusicVideo:true}]}]));window.__audios=[];const OriginalAudio=window.Audio;window.Audio=function(...args){const audio=new OriginalAudio(...args);window.__audios.push(audio);return audio;};window.Audio.prototype=OriginalAudio.prototype;` });
+  await send('Page.addScriptToEvaluateOnNewDocument', { source: `${process.env.LEGACY_ABORT === '1' ? 'delete AbortSignal.any;delete AbortSignal.timeout;delete AbortSignal.prototype.throwIfAborted;' : ''}localStorage.setItem('mochy_playlists_v1',JSON.stringify([{id:'android-playback-check',name:'Haruna playback check',createdAt:1,songs:[{id:'nlsvcTYXUAE',title:'Higo Remix playback fixture',artist:'Ngô Lan Hương',thumbnail:'https://i.ytimg.com/vi/nlsvcTYXUAE/hqdefault.jpg',duration:160,isMusicVideo:true}]}]));
+    window.__audios = [];
+    window.__playEvents = [];
+    const OriginalAudio = window.Audio;
+    window.Audio = function(...args) {
+      const audio = new OriginalAudio(...args);
+      window.__audios.push(audio);
+      for (const event of ['playing', 'waiting', 'pause', 'error']) {
+        audio.addEventListener(event, () => window.__playEvents.push({
+          event, time: audio.currentTime, ready: audio.readyState, ms: performance.now(),
+          buffered: audio.buffered.length ? audio.buffered.end(0) : 0
+        }));
+      }
+      return audio;
+    };
+    window.Audio.prototype = OriginalAudio.prototype;` });
   await send('Page.reload');
   await until('document.querySelector(".bottom-nav")');
   await evaluate(`[...document.querySelectorAll('.bottom-nav button')].find(b=>b.textContent.includes('Thư viện')).click()`);
@@ -61,7 +76,13 @@ try {
   await evaluate(`[...document.querySelectorAll('.song-row')].find(row=>row.textContent.includes('Haruna playback check')).click()`);
   await until(`[...document.querySelectorAll('.song-row')].some(row=>row.textContent.includes('Higo Remix playback fixture'))`);
   await evaluate(`[...document.querySelectorAll('.song-row')].find(row=>row.textContent.includes('Higo Remix playback fixture')).click()`);
-  await until('window.__audios.some(a => !a.paused && a.currentTime > 3)');
+  // Observe a clean start before deliberately interrupting the stream.
+  await until('window.__audios.some(a => !a.paused && a.currentTime > 8)');
+  const startup = await evaluate('window.__playEvents');
+  console.log('First eight seconds', startup);
+  if (startup.some(e => e.time > 0.1 && ['waiting', 'pause', 'error'].includes(e.event))) {
+    throw Error('Audio interrupted in the first eight seconds');
+  }
   if (process.env.VERIFY_RECOVERY === '1') {
     const position = await evaluate(`(() => {
       const audio = window.__audios.find(a => !a.paused);
@@ -104,7 +125,7 @@ try {
   }
 
 } catch (e) { failure = String(e); }
-const state = await evaluate(`({text:document.body.innerText,rootChildren:document.getElementById('root')?.children.length,ua:navigator.userAgent,mediaSession:'mediaSession' in navigator,metadata:typeof MediaMetadata,audios:window.__audios?.map(a=>({src:a.src ? new URL(a.src).pathname : '',paused:a.paused,time:a.currentTime,ready:a.readyState,error:a.error?.code})),iframes:[...document.querySelectorAll('iframe')].map(f=>f.src)})`);
+const state = await evaluate(`({text:document.body.innerText,rootChildren:document.getElementById('root')?.children.length,ua:navigator.userAgent,playEvents:window.__playEvents,mediaSession:'mediaSession' in navigator,metadata:typeof MediaMetadata,audios:window.__audios?.map(a=>({src:a.src ? new URL(a.src).pathname : '',paused:a.paused,time:a.currentTime,ready:a.readyState,error:a.error?.code})),iframes:[...document.querySelectorAll('iframe')].map(f=>f.src)})`);
 writeFileSync('android-report/report.json', JSON.stringify({ failure, state, events }, null, 2));
 const screenshot = await send('Page.captureScreenshot');
 writeFileSync('android-report/screen.png', Buffer.from(screenshot.data, 'base64'));

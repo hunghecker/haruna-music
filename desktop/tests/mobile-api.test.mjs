@@ -93,6 +93,44 @@ test('on-device playback accepts only available HTTPS audio on trusted media hos
   assert.equal(answers.length, 0);
 });
 
+test('desktop limits hanging starts and retries, and cancels on progress or pause', async () => {
+  const timers = new Map();
+  const window = {
+    setTimeout(fn, ms) { timers.set(fn, ms); return fn; },
+    clearTimeout(fn) { timers.delete(fn); },
+  };
+  const { watchDesktopPlayback } = await load('desktop', false, null, 'desktopPlayback', { window });
+  const audio = Object.assign(new EventTarget(), {
+    src: 'https://localhost/api/stream.php?id=nlsvcTYXUAE', currentTime: 0, readyState: 0, paused: false,
+  });
+  let stalls = 0;
+  const dispose = watchDesktopPlayback(audio, () => true, () => stalls++);
+  const emit = name => audio.dispatchEvent(new Event(name));
+  for (const delay of [6000, 12000]) {
+    emit('play');
+    emit('waiting');
+    assert.deepEqual([...timers.values()], [delay]);
+    const [fn] = timers.keys();
+    timers.delete(fn);
+    fn();
+    audio.src += '&retry=1';
+  }
+  assert.equal(stalls, 2);
+  emit('play');
+  audio.readyState = 4;
+  emit('timeupdate');
+  assert.equal(timers.size, 1);
+  audio.currentTime = 1;
+  emit('timeupdate');
+  assert.equal(timers.size, 0);
+  emit('waiting');
+  emit('pause');
+  assert.equal(timers.size, 0);
+  emit('play');
+  dispose();
+  assert.equal(timers.size, 0);
+});
+
 async function fixture(request = async () => visitor) {
   const window = new EventTarget(), navigator = { onLine: true }, timers = new Map();
   window.setTimeout = (fn, delay) => { timers.set(fn, delay); return fn; };

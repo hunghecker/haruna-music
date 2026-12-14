@@ -1,14 +1,19 @@
 import { VISIONOS_CLIENT, VISIONOS_UA } from '../src/services/audioClient.js';
 import type { IncomingMessage, ServerResponse } from 'node:http';
 
-interface CachedStream {
-  url: string;
-  ua: string;
+interface StreamMeta {
   mimeType: string;
   contentLength: number;
   bitrate?: number;
   expiresAt: number;
 }
+
+export interface FallbackStream extends StreamMeta {
+  readRange: (start: number, end: number, signal: AbortSignal) => Promise<Buffer>;
+}
+type DirectStream = StreamMeta & { url: string; ua: string };
+type CachedStream = DirectStream | FallbackStream;
+type Resolver = (id: string, signal: AbortSignal) => Promise<FallbackStream | null>;
 
 type StreamDiagnostic = Record<string, string | number>;
 
@@ -23,6 +28,11 @@ function setStreamCache(videoId: string, entry: CachedStream) {
     if (value.expiresAt <= now) streamCache.delete(key);
   }
   streamCache.delete(videoId);
+  // A ytdl session holds full player metadata. Keep only the two active decks.
+  if ('readRange' in entry) {
+    const sessions = [...streamCache].filter(([, item]) => 'readRange' in item);
+    if (sessions.length >= 2) streamCache.delete(sessions[0][0]);
+  }
   streamCache.set(videoId, entry);
   while (streamCache.size > MAX_STREAM_CACHE) {
     const oldest = streamCache.keys().next().value;
@@ -31,13 +41,13 @@ function setStreamCache(videoId: string, entry: CachedStream) {
   }
 }
 
-async function getVisionOsVisitorId(forceRefresh = false): Promise<string | null> {
+async function getVisionOsVisitorId(forceRefresh: boolean, signal?: AbortSignal): Promise<string | null> {
   if (!forceRefresh && cachedVisionOsVisitor && cachedVisionOsVisitor.expiresAt > Date.now()) {
     return cachedVisionOsVisitor.id;
   }
   try {
     const res = await fetch('https://www.youtube.com/youtubei/v1/visitor_id?prettyPrint=false', {
-      method: 'POST',
+      method: 'POST', signal,
       headers: {
         'Content-Type': 'application/json',
         'User-Agent': VISIONOS_UA,
@@ -66,12 +76,15 @@ async function validateAndBuildEntry(
   ua: string,
   verifyEndByte: boolean,
   diagnostics: StreamDiagnostic[],
-): Promise<CachedStream | null> {
+  signal?: AbortSignal,
+): Promise<DirectStream | null> {
   try {
     const probe = await fetch(candidate.url, {
+      signal,
       headers: { 'User-Agent': ua, Range: 'bytes=0-0' },
     });
-    if (probe.status !== 200 && probe.status !== 206) {
+    await probe.body?.cancel();
+    if (probe.status !== 206) {
       diagnostics.push({ step: 'first-byte', status: probe.status });
       return null;
     }
@@ -89,15 +102,17 @@ async function validateAndBuildEntry(
 
     if (verifyEndByte && total > 1) {
       const endProbe = await fetch(candidate.url, {
+        signal,
         headers: { 'User-Agent': ua, Range: `bytes=${total - 1}-${total - 1}` },
       });
-      if (endProbe.status !== 200 && endProbe.status !== 206) {
+      await endProbe.body?.cancel();
+      if (endProbe.status !== 206) {
         diagnostics.push({ step: 'last-byte', status: endProbe.status });
         return null;
       }
     }
 
-    const entry: CachedStream = {
+    const entry: DirectStream = {
       url: candidate.url,
       ua,
       mimeType: candidate.mimeType.split(';')[0].trim() || 'audio/mp4',
@@ -113,12 +128,7 @@ async function validateAndBuildEntry(
   }
 }
 
-async function resolveStream(videoId: string, piped: string): Promise<CachedStream | null> {
-  const cached = streamCache.get(videoId);
-  if (cached && cached.expiresAt > Date.now()) {
-    return cached;
-  }
-
+async function resolveDirect(videoId: string, piped: string, signal?: AbortSignal): Promise<DirectStream | null> {
   type AudioFmt = { url: string; mimeType: string; bitrate?: number; contentLength?: string };
 
   const diagnostics: StreamDiagnostic[] = [];
@@ -149,13 +159,13 @@ async function resolveStream(videoId: string, piped: string): Promise<CachedStre
   // 1. Primary: VISIONOS with minted visitorData (serves full file without PoToken)
   for (let attempt = 0; attempt < 2; attempt++) {
     try {
-      const visitorData = await getVisionOsVisitorId(attempt > 0);
+      const visitorData = await getVisionOsVisitorId(attempt > 0, signal);
       if (!visitorData) {
         diagnostics.push({ step: 'visitor-id', client: 'VISIONOS' });
         break;
       }
       const r = await fetch('https://www.youtube.com/youtubei/v1/player?prettyPrint=false', {
-        method: 'POST',
+        method: 'POST', signal,
         headers: {
           'Content-Type': 'application/json',
           'User-Agent': VISIONOS_UA,
@@ -176,7 +186,7 @@ async function resolveStream(videoId: string, piped: string): Promise<CachedStre
       const { formats } = result;
       sortAudioFormats(formats);
       for (const cand of formats) {
-        const entry = await validateAndBuildEntry(videoId, cand, VISIONOS_UA, true, diagnostics);
+        const entry = await validateAndBuildEntry(videoId, cand, VISIONOS_UA, true, diagnostics, signal);
         if (entry) return entry;
       }
       break;
@@ -219,7 +229,7 @@ async function resolveStream(videoId: string, piped: string): Promise<CachedStre
   for (const c of clients) {
     try {
       const r = await fetch('https://www.youtube.com/youtubei/v1/player?prettyPrint=false', {
-        method: 'POST',
+        method: 'POST', signal,
         headers: {
           'Content-Type': 'application/json',
           'User-Agent': c.ua,
@@ -237,7 +247,7 @@ async function resolveStream(videoId: string, piped: string): Promise<CachedStre
       sortAudioFormats(formats);
 
       for (const candidate of formats) {
-        const entry = await validateAndBuildEntry(videoId, candidate, c.ua, false, diagnostics);
+        const entry = await validateAndBuildEntry(videoId, candidate, c.ua, false, diagnostics, signal);
         if (entry) return entry;
       }
     } catch {
@@ -259,7 +269,7 @@ async function resolveStream(videoId: string, piped: string): Promise<CachedStre
           const m = cr.match(/\/(\d+)/);
           const total = Number(top.contentLength || m?.[1] || 0);
           if (total > 0) {
-            const entry: CachedStream = {
+            const entry: DirectStream = {
               url: top.url,
               ua: 'Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36',
               mimeType: (top.mimeType || 'audio/mp4').split(';')[0].trim(),
@@ -281,7 +291,32 @@ async function resolveStream(videoId: string, piped: string): Promise<CachedStre
   return null;
 }
 
-export async function handleMusicApi(req: IncomingMessage, res: ServerResponse, route?: string, allowClientPiped = false) {
+async function resolveStream(videoId: string, piped: string, retry: boolean, signal: AbortSignal, fallback?: Resolver) {
+  const cached = streamCache.get(videoId);
+  if (!retry && cached && cached.expiresAt > Date.now()) return cached;
+  streamCache.delete(videoId);
+
+  const direct = () => resolveDirect(videoId, piped,
+    fallback ? AbortSignal.any([signal, AbortSignal.timeout(6000)]) : undefined);
+  async function alternate() {
+    if (!fallback || signal.aborted) return null;
+    try {
+      const entry = await fallback(videoId, AbortSignal.any([signal, AbortSignal.timeout(8000)]));
+      if (entry && !signal.aborted) {
+        setStreamCache(videoId, entry);
+        return entry;
+      }
+    } catch {
+      if (!signal.aborted) console.warn('[haruna-stream] secondary lookup failed', videoId);
+    }
+    return null;
+  }
+  // A renderer retry can mean the URL passed probing but failed during playback.
+  if (retry && fallback) return (await alternate()) ?? (signal.aborted ? null : direct());
+  return (await direct()) ?? alternate();
+}
+
+export async function handleMusicApi(req: IncomingMessage, res: ServerResponse, route?: string, allowClientPiped = false, fallback?: Resolver) {
   const urlObj = new URL(req.url || '/', 'http://localhost');
   const path = route || urlObj.pathname;
 
@@ -505,8 +540,10 @@ export async function handleMusicApi(req: IncomingMessage, res: ServerResponse, 
       return;
     }
 
-    if (urlObj.searchParams.has('retry')) streamCache.delete(videoId);
-    let chosen = await resolveStream(videoId, piped);
+    const abortCtrl = new AbortController();
+    res.once('close', () => abortCtrl.abort());
+    let chosen = await resolveStream(videoId, piped, urlObj.searchParams.has('retry'), abortCtrl.signal, fallback);
+    if (abortCtrl.signal.aborted) return;
     if (!chosen) {
       res.statusCode = 404;
       res.setHeader('Content-Type', 'application/json');
@@ -571,57 +608,61 @@ export async function handleMusicApi(req: IncomingMessage, res: ServerResponse, 
       return;
     }
 
-    let aborted = false;
-    const abortCtrl = new AbortController();
-    res.on('close', () => {
-      aborted = true;
-      abortCtrl.abort();
-    });
+    const { signal } = abortCtrl;
 
     try {
       let offset = start;
-      while (offset <= end && !aborted && !res.destroyed) {
-        const chunkEnd = Math.min(offset + CHUNK_SIZE - 1, end);
-        const fetchChunk = (stream: CachedStream) => fetch(stream.url, {
-          headers: {
-            'User-Agent': stream.ua,
-            Range: `bytes=${offset}-${chunkEnd}`,
-          },
-          signal: abortCtrl.signal,
-        });
-        let upstream = await fetchChunk(chosen);
+      while (offset <= end && !signal.aborted && !res.destroyed) {
+        // Deliver enough data for playback before buffering the larger ranges.
+        const chunkSize = fallback && offset === start ? 64 * 1024 : CHUNK_SIZE;
+        const chunkEnd = Math.min(offset + chunkSize - 1, end);
+        const chunkSignal = fallback ? AbortSignal.any([signal, AbortSignal.timeout(12000)]) : signal;
+        let chunk: Buffer;
+        if ('readRange' in chosen) {
+          chunk = await chosen.readRange(offset, chunkEnd, chunkSignal);
+        } else {
+          const fetchChunk = (stream: DirectStream) => fetch(stream.url, {
+            headers: {
+              'User-Agent': stream.ua,
+              Range: `bytes=${offset}-${chunkEnd}`,
+            },
+            signal: chunkSignal,
+          });
+          let upstream = await fetchChunk(chosen);
 
-        // If cached URL expired/403 mid-stream, refresh once
-        if (upstream.status === 403 || upstream.status === 410) {
-          await upstream.body?.cancel();
-          streamCache.delete(videoId);
-          const refreshed = await resolveStream(videoId, piped);
-          if (!refreshed || refreshed.contentLength !== total || refreshed.mimeType !== chosen.mimeType) {
-            throw new Error('Stream changed; reopen audio');
+          // If cached URL expired/403 mid-stream, refresh once
+          if (upstream.status === 403 || upstream.status === 410) {
+            await upstream.body?.cancel();
+            streamCache.delete(videoId);
+            const refreshed = await resolveDirect(videoId, piped, chunkSignal);
+            if (!refreshed || refreshed.contentLength !== total || refreshed.mimeType !== chosen.mimeType) {
+              throw new Error('Stream changed; reopen audio');
+            }
+            chosen = refreshed;
+            upstream = await fetchChunk(chosen);
           }
-          chosen = refreshed;
-          upstream = await fetchChunk(chosen);
-        }
 
-        const expectedRange = `bytes ${offset}-${chunkEnd}/${total}`;
-        if (upstream.status !== 206 || upstream.headers.get('content-range') !== expectedRange) {
-          await upstream.body?.cancel();
-          throw new Error(`Upstream HTTP ${upstream.status}`);
+          const expectedRange = `bytes ${offset}-${chunkEnd}/${total}`;
+          if (upstream.status !== 206 || upstream.headers.get('content-range') !== expectedRange) {
+            await upstream.body?.cancel();
+            throw new Error(`Upstream HTTP ${upstream.status}`);
+          }
+          chunk = Buffer.from(await upstream.arrayBuffer());
         }
-        const chunk = Buffer.from(await upstream.arrayBuffer());
         if (chunk.length !== chunkEnd - offset + 1) throw new Error('Incomplete upstream range');
-        if (aborted || res.destroyed) break;
+        if (signal.aborted || res.destroyed) break;
         offset += chunk.length;
         await new Promise<void>((resolve, reject) => res.write(chunk, error => error ? reject(error) : resolve()));
       }
       if (!res.destroyed) res.end();
-    } catch (err) {
-      if (!aborted && !res.headersSent) {
+    } catch {
+      if (!signal.aborted && streamCache.get(videoId) === chosen) streamCache.delete(videoId);
+      if (!signal.aborted && !res.headersSent) {
         res.statusCode = 502;
         res.removeHeader('Content-Length');
         res.removeHeader('Content-Range');
         res.setHeader('Content-Type', 'text/plain');
-        res.end(String(err));
+        res.end('Audio stream unavailable');
       } else if (!res.destroyed) {
         res.destroy();
       }

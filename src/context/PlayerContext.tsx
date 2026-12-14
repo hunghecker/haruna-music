@@ -1,5 +1,6 @@
 import { useRecommendations } from '../hooks/useRecommendations';
 import { extendRelatedQueue, relatedSongs } from '../services/recommendations';
+import { watchDesktopPlayback } from '../services/desktopPlayback';
 import { watchMobileStream } from '../services/mobileRecovery';
 import { isAudioStream } from '../services/apiUrl';
 import React, { createContext, useCallback, useContext, useEffect, useRef, useState, useSyncExternalStore } from 'react';
@@ -291,8 +292,19 @@ export const PlayerProvider: React.FC<{ children: React.ReactNode }> = ({ childr
           reloadStream();
           return;
         }
+        if (isOnline && import.meta.env.MODE === 'desktop') {
+          lastPlaybackTime.current = streamRetryRef.current.resumeAt ?? (audio.currentTime || lastPlaybackTime.current);
+          audio.pause();
+          audio.removeAttribute('src');
+          audio.load();
+          streamRetryRef.current.resumeAt = null;
+          setIsLoading(false);
+          setIsPlaying(false);
+          setStreamError('Không tải được âm thanh từ cả hai nguồn. Bấm Phát để thử lại.');
+          return;
+        }
         const id = isOnline ? new URL(audio.src).searchParams.get('id') : null;
-        if (['vercel', 'desktop'].includes(import.meta.env.MODE) && id && /^[\w-]{11}$/.test(id)) {
+        if (import.meta.env.MODE === 'vercel' && id && /^[\w-]{11}$/.test(id)) {
           const start = streamRetryRef.current.resumeAt ?? lastPlaybackTime.current;
           audio.pause();
           audio.removeAttribute('src');
@@ -329,7 +341,11 @@ export const PlayerProvider: React.FC<{ children: React.ReactNode }> = ({ childr
       audio.addEventListener('canplay', onCanPlay);
       audio.addEventListener('error', onError);
 
+      const stopWatch = import.meta.env.MODE === 'desktop'
+        ? watchDesktopPlayback(audio, () => audioRef.current === audio && !blockAutoplayRef.current, onError)
+        : undefined;
       const remove = () => {
+        stopWatch?.();
         audio.removeEventListener('timeupdate', onTime);
         audio.removeEventListener('loadedmetadata', onLoadedMetadata);
         audio.removeEventListener('durationchange', onMeta);
@@ -868,6 +884,7 @@ export const PlayerProvider: React.FC<{ children: React.ReactNode }> = ({ childr
       blockAutoplayRef.current = false;
       streamRetryRef.current = { attempted: false, resumeAt: lastPlaybackTime.current || null };
       audio.src = getStreamUrl(currentSong.id);
+      void audioCtxRef.current?.resume().catch(() => {});
       void audio.play().catch(() => setIsLoading(false));
       return;
     }

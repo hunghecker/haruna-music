@@ -5,6 +5,7 @@ import { createReadStream } from 'node:fs';
 import { createServer } from 'node:http';
 import { extname, join } from 'node:path';
 import { handleMusicApi } from '../server/music-api';
+import { resolveYtdl } from './ytdl';
 import { installDynamicIsland } from './dynamic-island';
 import { createLyricsSync } from './lyrics-sync';
 
@@ -52,7 +53,7 @@ const server = createServer((req, res) => {
   }
   if (pathname.startsWith('/api/')) {
     // Never allow renderer-controlled upstream server addresses in the desktop app.
-    void handleMusicApi(req, res).catch(() => {
+    void handleMusicApi(req, res, undefined, false, resolveYtdl).catch(() => {
       if (!res.headersSent) res.writeHead(502);
       res.end();
     });

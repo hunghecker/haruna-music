@@ -34,7 +34,7 @@ export function watchMobileStream(audio: HTMLAudioElement, id: string, hosted: s
     if (!wanted || controls.blocked()) return;
     controls.beforeReload();
     audio.src = src;
-    playAudio();
+    start(true);
   }
 
   function playAudio() {
@@ -56,7 +56,7 @@ export function watchMobileStream(audio: HTMLAudioElement, id: string, hosted: s
     for (let i = 0; i < ranges.length; i++) {
       if (ranges.start(i) > position + 0.05) break;
       const end = ranges.end(i);
-      if (end - position >= 6 * audio.playbackRate || end >= audio.duration - 0.05) {
+      if (end - position >= 8 * Math.max(1, audio.playbackRate) || end >= audio.duration - 0.05) {
         begin();
         return;
       }
@@ -65,12 +65,15 @@ export function watchMobileStream(audio: HTMLAudioElement, id: string, hosted: s
 
   // A WebView can signal canplay with just the first few seconds downloaded.
   // Use the existing preload, with a deadline if the device limits preloading.
-  function start() {
-    if (!audio.paused || controls.blocked()) return;
+  function start(reloading = false) {
+    if ((!reloading && !audio.paused) || controls.blocked()) return;
     clear();
     wanted = buffering = true;
-    timer = window.setTimeout(begin, 3200);
-    checkBuffer();
+    // Include time to first byte in a bounded wait, not in the playable lead.
+    // The deadline also handles devices that stop downloading while paused.
+    audio.preload = 'auto';
+    timer = window.setTimeout(begin, 8500);
+    if (!reloading) checkBuffer();
   }
 
   function refreshHost() {
@@ -161,7 +164,7 @@ export function watchMobileStream(audio: HTMLAudioElement, id: string, hosted: s
   }
 
   const events = { error: recover, play: onPlay, playing: onPlaying, waiting: onWaiting,
-    loadedmetadata: checkBuffer, progress: checkBuffer, canplay: checkBuffer, suspend: checkBuffer,
+    loadedmetadata: checkBuffer, progress: checkBuffer, canplay: checkBuffer, canplaythrough: checkBuffer, suspend: checkBuffer,
     stalled: watch, pause: onPause, ended: onPause };
   for (const [name, listener] of Object.entries(events)) audio.addEventListener(name, listener);
   watch();

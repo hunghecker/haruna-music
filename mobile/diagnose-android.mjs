@@ -96,6 +96,16 @@ try {
   await evaluate(`[...document.querySelectorAll('.song-row')].find(row=>row.textContent.includes('Higo Remix playback fixture')).click()`);
   // Observe a clean start before deliberately interrupting the stream.
   await until('window.__audios.some(a => !a.paused && a.currentTime > 8)');
+  if (process.env.VERIFY_NOTIFICATION === '1') {
+    const session = execFileSync('adb', ['shell', 'dumpsys', 'media_session'], {encoding:'utf8'});
+    const notifications = execFileSync('adb', ['shell', 'dumpsys', 'notification', '--noredact'], {encoding:'utf8'});
+    const title = 'Higo Remix playback fixture';
+    if (!session.includes(title)) throw Error('Track missing from Android MediaSession');
+    if (!notifications.split('\n').some(line => line.includes('android.title') && line.includes(title))) {
+      throw Error('Track missing from Android notification');
+    }
+    console.log('Android media session and notification show the current song');
+  }
   const startup = await evaluate('window.__playEvents');
   console.log('First eight seconds', startup);
   if (startup.some(e => e.time > 0.1 && ['waiting', 'pause', 'error'].includes(e.event))) {

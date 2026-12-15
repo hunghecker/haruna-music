@@ -248,3 +248,20 @@ test('switching songs during native resolution discards the old result', async (
   assert.equal(f.loads.length, 0);
   assert.equal(f.timers.size, 0);
 });
+
+test('Android selects device stream before starting and uses native host fallback', async () => {
+  for (const direct of [true, false]) {
+    const f = await fixture(async o => o.url.includes('visitor_id') ? visitor : player(direct ? 'OK' : 'ERROR', media));
+    Object.assign(f.audio, {paused:true, currentTime:0, duration:120, playbackRate:1});
+    f.recovery.startNative();
+    await new Promise(resolve => setImmediate(resolve));
+    const url = new URL(f.audio.src, 'https://localhost');
+    assert.equal(url.pathname, '/_capacitor_http_interceptor_');
+    assert.equal(url.searchParams.get('u'), direct ? media : 'https://qhung.id.vn/api/stream.php?id=nlsvcTYXUAE');
+    assert.equal(f.audio.paused, true);
+    f.audio.buffered = {length:1,start:()=>0,end:()=>10};
+    f.audio.dispatchEvent(new Event('progress'));
+    assert.equal(f.audio.paused, false);
+    f.recovery.dispose();
+  }
+});

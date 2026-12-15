@@ -76,10 +76,34 @@ export function watchMobileStream(audio: HTMLAudioElement, id: string, hosted: s
     if (!reloading) checkBuffer();
   }
 
+  function nativeHost(url: string) {
+    return '/_capacitor_http_interceptor_?u=' + encodeURIComponent(url);
+  }
+
+  // A truncated hosted transfer can invalidate already buffered WebView audio.
+  // Resolve on the device first, then use native HTTP for the configured host.
+  let native = false;
+  function startNative() {
+    native = true;
+    if (!audio.paused || controls.blocked()) return;
+    clear();
+    wanted = true;
+    recovery = new AbortController();
+    const { signal } = recovery;
+    controls.status(true, null);
+    void resolveMobileAudio(id, anySignal([signal, timeoutSignal(4500)]))
+      .catch(() => null).then(direct => {
+        if (signal.aborted || !wanted || controls.blocked()) return;
+        clear();
+        audio.src = direct || nativeHost(hosted);
+        start(true);
+      });
+  }
+
   function refreshHost() {
     const url = new URL(hosted, location.origin);
     url.searchParams.set('retry', String(Date.now()));
-    load(url.href);
+    load(native ? nativeHost(url.href) : url.href);
   }
 
   function reconnect() {
@@ -155,6 +179,7 @@ export function watchMobileStream(audio: HTMLAudioElement, id: string, hosted: s
   function play() {
     if (buffering) return;
     wanted = true;
+    if (native && !audio.src) return startNative();
     if (failed || audio.error) {
       clear();
       failed = false;
@@ -169,7 +194,7 @@ export function watchMobileStream(audio: HTMLAudioElement, id: string, hosted: s
   for (const [name, listener] of Object.entries(events)) audio.addEventListener(name, listener);
   watch();
   return {
-    start, play, pause, get pending() { return buffering || Boolean(recovery); },
+    start, startNative, play, pause, get pending() { return buffering || Boolean(recovery); },
     dispose() {
       wanted = false;
       clear();

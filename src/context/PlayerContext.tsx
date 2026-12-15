@@ -548,7 +548,7 @@ export const PlayerProvider: React.FC<{ children: React.ReactNode }> = ({ childr
         }
         localObjectUrlRef.current = blobUrl;
         src = blobUrl;
-      } else if (!soundCloudId(currentSong.id)) {
+      } else if (!nativeMedia && !soundCloudId(currentSong.id)) {
         src = getStreamUrl(currentSong.id);
       }
 
@@ -600,7 +600,8 @@ export const PlayerProvider: React.FC<{ children: React.ReactNode }> = ({ childr
     const recovery = sc ? soundCloudPlayer(audio, sc, controls)
       : watchMobileStream(audio, currentSong.id, getStreamUrl(currentSong.id), controls);
     managedStream.current = recovery;
-    recovery.start();
+    if (nativeMedia && "startNative" in recovery) recovery.startNative();
+    else recovery.start();
     return () => {
       recovery.dispose();
       managedStream.current = null;

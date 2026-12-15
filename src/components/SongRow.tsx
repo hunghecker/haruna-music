@@ -42,7 +42,7 @@ export const SongRow: React.FC<SongRowProps> = ({ song, queue, indexLabel, onOpe
       <div className="song-meta">
         <div className="song-title">{display.title}</div>
         <div className="song-sub">
-          {display.artist}
+          {song.id.startsWith('sc:') && 'SoundCloud • '}{display.artist}
           {display.durationText ? ` • ${display.durationText}` : ''}
         </div>
       </div>

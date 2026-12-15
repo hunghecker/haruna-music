@@ -1,5 +1,7 @@
 import { useRecommendations } from '../hooks/useRecommendations';
 import { extendRelatedQueue, relatedSongs } from '../services/recommendations';
+import { soundCloudPlayer } from '../services/soundcloud';
+import { soundCloudId } from '../services/soundcloudCatalog';
 import { watchDesktopPlayback } from '../services/desktopPlayback';
 import { watchMobileStream } from '../services/mobileRecovery';
 import { isAudioStream } from '../services/apiUrl';
@@ -178,7 +180,7 @@ export const PlayerProvider: React.FC<{ children: React.ReactNode }> = ({ childr
   const sleepTimerRef = useRef<SleepTimer | null>(null);
   const blockAutoplayRef = useRef(false);
   const streamRetryRef = useRef<{ attempted: boolean; resumeAt: number | null }>({ attempted: false, resumeAt: null });
-  const mobileStream = useRef<ReturnType<typeof watchMobileStream> | null>(null);
+  const managedStream = useRef<Pick<ReturnType<typeof watchMobileStream>, 'play' | 'pause' | 'pending'> | null>(null);
   const lastPlaybackTime = useRef(0);
   const retryPlaybackRef = useRef<(() => void) | null>(null);
   const recapCountedPlay = useRef(false);
@@ -281,12 +283,12 @@ export const PlayerProvider: React.FC<{ children: React.ReactNode }> = ({ childr
       });
       const onWaiting = onlyActive(() => setIsLoading(true));
       const onCanPlay = onlyActive(() => {
-        if (!mobileStream.current?.pending) setIsLoading(false);
+        if (!managedStream.current?.pending) setIsLoading(false);
       });
       const onError = onlyActive(() => {
         if (!audio.hasAttribute('src')) return;
         cancelCrossfade();
-        if (mobileStream.current) return;
+        if (managedStream.current) return;
         const isOnline = isAudioStream(audio.src);
         if (isOnline && !blockAutoplayRef.current && !streamRetryRef.current.attempted) {
           reloadStream();
@@ -446,7 +448,7 @@ export const PlayerProvider: React.FC<{ children: React.ReactNode }> = ({ childr
     blockAutoplayRef.current = true;
     cancelCrossfade();
     embeddedPlayer.current?.pauseVideo();
-    if (mobileStream.current) mobileStream.current.pause();
+    if (managedStream.current) managedStream.current.pause();
     else audioRef.current?.pause();
     setIsPlaying(false);
     setIsLoading(false);
@@ -544,13 +546,13 @@ export const PlayerProvider: React.FC<{ children: React.ReactNode }> = ({ childr
         }
         localObjectUrlRef.current = blobUrl;
         src = blobUrl;
-      } else {
+      } else if (!soundCloudId(currentSong.id)) {
         src = getStreamUrl(currentSong.id);
       }
 
       if (cancelled) return;
       setDeckLevel(audio, 1);
-      audio.src = src;
+      if (src) audio.src = src;
       const timer = sleepTimerRef.current;
       if (timer?.mode === 'time' && Date.now() >= timer.deadline) expireSleepTimer();
       if (blockAutoplayRef.current) {
@@ -561,6 +563,7 @@ export const PlayerProvider: React.FC<{ children: React.ReactNode }> = ({ childr
       if (audioCtxRef.current?.state === 'suspended') {
         audioCtxRef.current.resume().catch(() => {});
       }
+      if (soundCloudId(currentSong.id)) return;
       // Online Android playback starts in the stream controller below.
       if (import.meta.env.MODE === 'mobile' && !currentSong.isLocal) return;
       audio.play().catch(() => {
@@ -575,8 +578,10 @@ export const PlayerProvider: React.FC<{ children: React.ReactNode }> = ({ childr
 
   useEffect(() => {
     const audio = audioRef.current;
-    if (import.meta.env.MODE !== 'mobile' || !audio || !currentSong || currentSong.isLocal || embed) return;
-    const recovery = watchMobileStream(audio, currentSong.id, getStreamUrl(currentSong.id), {
+    if (!audio || !currentSong || currentSong.isLocal || embed) return;
+    const sc = soundCloudId(currentSong.id);
+    if (!sc && import.meta.env.MODE !== 'mobile') return;
+    const controls = {
       blocked: () => blockAutoplayRef.current,
       beforeReload: () => {
         cancelCrossfade();
@@ -584,17 +589,19 @@ export const PlayerProvider: React.FC<{ children: React.ReactNode }> = ({ childr
         setStreamError(null);
         setIsLoading(true);
       },
-      status: (loading, message) => {
+      status: (loading: boolean, message: string | null) => {
         setIsLoading(loading);
         setStreamError(message);
         if (!loading && audio.paused) setIsPlaying(false);
       },
-    });
-    mobileStream.current = recovery;
+    };
+    const recovery = sc ? soundCloudPlayer(audio, sc, controls)
+      : watchMobileStream(audio, currentSong.id, getStreamUrl(currentSong.id), controls);
+    managedStream.current = recovery;
     recovery.start();
     return () => {
       recovery.dispose();
-      mobileStream.current = null;
+      managedStream.current = null;
     };
   }, [currentSong, embed, cancelCrossfade]);
 
@@ -641,7 +648,7 @@ export const PlayerProvider: React.FC<{ children: React.ReactNode }> = ({ childr
     const sequential = queueIndex + 1 < queue.length ? queueIndex + 1 : repeatMode === 'all' ? 0 : -1;
     const targetIndex = shuffle ? (queueIndex + 1 + Math.floor(Math.random() * (queue.length - 1))) % queue.length : sequential;
     const target = queue[targetIndex];
-    if (!target || target.id === currentSong.id) return;
+    if (!target || target.id === currentSong.id || soundCloudId(target.id) || soundCloudId(currentSong.id)) return;
 
     let frame = 0;
     let attempted = false;
@@ -801,12 +808,12 @@ export const PlayerProvider: React.FC<{ children: React.ReactNode }> = ({ childr
           return;
         }
         if (audioCtxRef.current?.state === 'suspended') void audioCtxRef.current.resume().catch(() => {});
-        if (mobileStream.current) mobileStream.current.play();
+        if (managedStream.current) managedStream.current.play();
         else void audioRef.current?.play().catch(() => {});
       });
       navigator.mediaSession.setActionHandler('pause', () => {
         if (embeddedPlayer.current) embeddedPlayer.current.pauseVideo();
-        else if (mobileStream.current) mobileStream.current.pause();
+        else if (managedStream.current) managedStream.current.pause();
         else audioRef.current?.pause();
       });
       navigator.mediaSession.setActionHandler('nexttrack', nextTrack);
@@ -824,9 +831,9 @@ export const PlayerProvider: React.FC<{ children: React.ReactNode }> = ({ childr
       radioRequestRef.current += 1;
       if (currentSong === song) {
         if (embeddedPlayer.current) embeddedPlayer.current.playVideo();
-        else if (audioRef.current?.paused && audioRef.current.hasAttribute('src')) {
+        else if (audioRef.current?.paused && (managedStream.current || audioRef.current.hasAttribute('src'))) {
           void audioCtxRef.current?.resume().catch(() => {});
-          if (mobileStream.current) mobileStream.current.play();
+          if (managedStream.current) managedStream.current.play();
           else void audioRef.current.play().catch(() => {});
         }
       }
@@ -848,7 +855,7 @@ export const PlayerProvider: React.FC<{ children: React.ReactNode }> = ({ childr
         if (embeddedPlayer.current) embeddedPlayer.current.playVideo();
         else {
           if (audioCtxRef.current?.state === 'suspended') void audioCtxRef.current.resume().catch(() => {});
-          if (mobileStream.current) mobileStream.current.play();
+          if (managedStream.current) managedStream.current.play();
           else void audioRef.current?.play().catch(() => {});
         }
       }
@@ -858,7 +865,7 @@ export const PlayerProvider: React.FC<{ children: React.ReactNode }> = ({ childr
   );
 
   const startRadio = useCallback(async (song: Song) => {
-    if (song.isLocal) return 'empty';
+    if (song.isLocal || soundCloudId(song.id)) return 'empty';
     const request = ++radioRequestRef.current;
     const radio = await fetchRadioQueue(song.id).catch(() => []);
     if (request !== radioRequestRef.current) return 'cancelled';
@@ -880,7 +887,7 @@ export const PlayerProvider: React.FC<{ children: React.ReactNode }> = ({ childr
     }
     const audio = audioRef.current;
     if (!audio || !currentSong) return;
-    if (!audio.hasAttribute('src') && !currentSong.isLocal) {
+    if (!managedStream.current && !audio.hasAttribute('src') && !currentSong.isLocal) {
       blockAutoplayRef.current = false;
       streamRetryRef.current = { attempted: false, resumeAt: lastPlaybackTime.current || null };
       audio.src = getStreamUrl(currentSong.id);
@@ -888,12 +895,12 @@ export const PlayerProvider: React.FC<{ children: React.ReactNode }> = ({ childr
       void audio.play().catch(() => setIsLoading(false));
       return;
     }
-    if (mobileStream.current) {
-      if (!audio.paused || mobileStream.current.pending) mobileStream.current.pause();
+    if (managedStream.current) {
+      if (!audio.paused || managedStream.current.pending) managedStream.current.pause();
       else {
         blockAutoplayRef.current = false;
         void audioCtxRef.current?.resume().catch(() => {});
-        mobileStream.current.play();
+        managedStream.current.play();
       }
       return;
     }

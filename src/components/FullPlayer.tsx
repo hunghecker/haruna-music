@@ -345,7 +345,7 @@ export const FullPlayer: React.FC = () => {
             <div className="fp-song-row">
               <SongCarousel song={currentSong} className="fp-song-text song-carousel-text" transition={carousel} drag={swipe.drag} neighbor={swipe.neighbor}
                 renderSong={song => <><h2 className="fp-title">{song.title}</h2><p className="fp-artist">{song.artist}</p></>} />
-              <span className="format-badge">{currentSong.isLocal ? 'Tệp trên máy' : 'Trực tuyến'}</span>
+              <span className="format-badge">{currentSong.isLocal ? 'Tệp trên máy' : currentSong.id.startsWith('sc:') ? 'SoundCloud' : 'Trực tuyến'}</span>
             </div>
             {liveLyric && (
               <button type="button" className="turntable-lyric-pill" onClick={() => setTab('lyrics')}>
@@ -443,7 +443,7 @@ export const FullPlayer: React.FC = () => {
               />
               <div className="fp-times">
                 <span>{formatTime(currentTime)}</span>
-                <span className="format-badge">{currentSong.isLocal ? 'Tệp trên máy' : 'Trực tuyến'}</span>
+                <span className="format-badge">{currentSong.isLocal ? 'Tệp trên máy' : currentSong.id.startsWith('sc:') ? 'SoundCloud' : 'Trực tuyến'}</span>
                 <span>{formatTime(duration)}</span>
               </div>
             </div>

@@ -1,5 +1,6 @@
-import React, { useEffect, useState } from 'react';
+import React, { useEffect, useRef, useState } from 'react';
 import { Clock, Loader2, Search as SearchIcon, Trash2, X } from 'lucide-react';
+import { searchSoundCloud } from '../services/soundcloud';
 import { ArtworkThumb } from '../components/MochyIcons';
 import { SongRow } from '../components/SongRow';
 import { fetchSearchSuggestions, searchMusic, type SearchFilter } from '../services/innertube';
@@ -29,37 +30,50 @@ export const SearchScreen: React.FC<SearchScreenProps> = ({ onOpenBrowse, onOpen
   const [songs, setSongs] = useState<Song[]>([]);
   const [cards, setCards] = useState<AlbumItem[]>([]);
   const [loading, setLoading] = useState(false);
+  const [soundCloud, setSoundCloud] = useState(false);
+  const [failed, setFailed] = useState(false);
+  const request = useRef<AbortController | null>(null);
+  useEffect(() => () => request.current?.abort(), []);
 
   useEffect(() => {
-    if (!query.trim() || query === submitted) {
+    if (soundCloud || !query.trim() || query === submitted) {
       setSuggestions([]);
       return;
     }
+    let active = true;
     const timer = setTimeout(() => {
       fetchSearchSuggestions(query)
-        .then(setSuggestions)
-        .catch(() => setSuggestions([]));
+        .then(items => { if (active) setSuggestions(items); })
+        .catch(() => { if (active) setSuggestions([]); });
     }, 250);
-    return () => clearTimeout(timer);
-  }, [query, submitted]);
+    return () => { active = false; clearTimeout(timer); };
+  }, [query, submitted, soundCloud]);
 
-  const runSearch = async (q: string, f: SearchFilter = filter) => {
+  const runSearch = async (q: string, f: SearchFilter = filter, sc = soundCloud) => {
     const clean = q.trim();
     if (!clean) return;
+    request.current?.abort();
+    const controller = new AbortController();
+    request.current = controller;
+    setFailed(false);
     setQuery(clean);
     setSubmitted(clean);
     setSuggestions([]);
     setHistory(addSearchHistory(clean));
     setLoading(true);
     try {
-      const res = await searchMusic(clean, f);
+      const res = sc ? { songs: await searchSoundCloud(clean, controller.signal), cards: [] }
+        : await searchMusic(clean, f, controller.signal);
+      if (controller.signal.aborted) return;
       setSongs(res.songs);
       setCards(res.cards);
     } catch {
+      if (controller.signal.aborted) return;
+      setFailed(true);
       setSongs([]);
       setCards([]);
     } finally {
-      setLoading(false);
+      if (!controller.signal.aborted) setLoading(false);
     }
   };
 
@@ -87,7 +101,7 @@ export const SearchScreen: React.FC<SearchScreenProps> = ({ onOpenBrowse, onOpen
           value={query}
           onChange={(e) => setQuery(e.target.value)}
           aria-label="Tìm bài hát, nghệ sĩ, album hoặc playlist"
-          placeholder="Bài hát, nghệ sĩ, album…"
+          placeholder={soundCloud ? 'Tìm nhạc trên SoundCloud…' : 'Bài hát, nghệ sĩ, album…'}
           className="search-input"
         />
         {query && (
@@ -95,6 +109,9 @@ export const SearchScreen: React.FC<SearchScreenProps> = ({ onOpenBrowse, onOpen
             type="button"
             className="icon-btn"
             onClick={() => {
+              request.current?.abort();
+              setLoading(false);
+              setFailed(false);
               setQuery('');
               setSubmitted('');
               setSongs([]);
@@ -105,6 +122,28 @@ export const SearchScreen: React.FC<SearchScreenProps> = ({ onOpenBrowse, onOpen
           </button>
         )}
       </form>
+
+      <div className="chips-row" role="group" aria-label="Nguồn tìm kiếm">
+        {['Haruna', 'SoundCloud'].map((name, i) => (
+          <button key={name} type="button" aria-pressed={soundCloud === (i === 1)}
+            className={soundCloud === (i === 1) ? 'chip-btn active' : 'chip-btn'}
+            onClick={() => {
+              const sc = i === 1;
+              if (sc === soundCloud) return;
+              setSoundCloud(sc);
+              setFilter('all');
+              setSuggestions([]);
+              if (query.trim()) void runSearch(query, 'all', sc);
+              else {
+                request.current?.abort();
+                setLoading(false);
+                setSubmitted('');
+              }
+            }}>
+            {name}
+          </button>
+        ))}
+      </div>
 
       {suggestions.length > 0 && (
         <div className="suggestions-list">
@@ -145,7 +184,7 @@ export const SearchScreen: React.FC<SearchScreenProps> = ({ onOpenBrowse, onOpen
 
       {submitted && (
         <>
-          <div className="chips-row">
+          {!soundCloud && <div className="chips-row">
             {FILTERS.map((f) => (
               <button
                 key={f.id}
@@ -156,12 +195,12 @@ export const SearchScreen: React.FC<SearchScreenProps> = ({ onOpenBrowse, onOpen
                 {f.label}
               </button>
             ))}
-          </div>
+          </div>}
 
           {loading ? (
             <div className="center-state">
               <Loader2 size={28} className="spin" />
-              <span>Searching...</span>
+              <span>Đang tìm kiếm…</span>
             </div>
           ) : (
             <div className="search-results">
@@ -187,7 +226,7 @@ export const SearchScreen: React.FC<SearchScreenProps> = ({ onOpenBrowse, onOpen
 
               {songs.length > 0 && (
                 <section className="home-section">
-                  <h2 className="section-title">Tracks</h2>
+                  <h2 className="section-title">{soundCloud ? 'Bài hát trên SoundCloud' : 'Tracks'}</h2>
                   <div className="songs-list">
                     {songs.map((song) => (
                       <SongRow key={song.id} song={song} queue={songs} onOpenMenu={onOpenMenu} />
@@ -197,7 +236,12 @@ export const SearchScreen: React.FC<SearchScreenProps> = ({ onOpenBrowse, onOpen
               )}
 
               {songs.length === 0 && cards.length === 0 && (
-                <div className="center-state">No results found for &ldquo;{submitted}&rdquo;</div>
+                <div className="center-state" role="status">
+                  {failed ? <>
+                    Không kết nối được với {soundCloud ? 'SoundCloud' : 'Haruna'}.
+                    <button className="chip-btn" onClick={() => runSearch(submitted)}>Thử lại</button>
+                  </> : <>Không tìm thấy bài phù hợp với “{submitted}”.</>}
+                </div>
               )}
             </div>
           )}

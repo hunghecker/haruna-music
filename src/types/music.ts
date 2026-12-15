@@ -1,5 +1,6 @@
 export interface Song {
-  id: string; // YouTube videoId or local-<uuid>
+  id: string; // YouTube videoId, sc:<trackId> or local-<uuid>
+  soundCloudUrl?: string;
   title: string;
   artist: string;
   artistId?: string;

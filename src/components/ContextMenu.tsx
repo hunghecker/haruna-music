@@ -71,7 +71,12 @@ export const ContextMenu: React.FC<ContextMenuProps> = ({ song: selected, onClos
               <Play size={18} />
               <span>Play now</span>
             </button>
-            {!song.isLocal && (
+            {song.soundCloudUrl?.startsWith('https://soundcloud.com/') && (
+              <a className="context-btn" href={song.soundCloudUrl} target="_blank" rel="noopener noreferrer">
+                <Radio size={18} /> Mở trên SoundCloud
+              </a>
+            )}
+            {!song.isLocal && !song.id.startsWith('sc:') && (
               <>
                 <button
                   type="button"

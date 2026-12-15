@@ -2,6 +2,7 @@ import React, { useCallback, useEffect, useMemo, useRef, useState } from 'react'
 import { ChevronRight, Dices, Loader2, Play, RefreshCw } from 'lucide-react';
 import { ArtworkThumb, HarunaLogo } from '../components/MochyIcons';
 import { SongRow } from '../components/SongRow';
+import { SoundCloudPicks } from '../components/SoundCloudPicks';
 import { SpotifyChartRow } from '../components/SpotifyChartRow';
 import { usePlayer } from '../context/PlayerContext';
 import { loadHomeRecommendations } from '../services/homeRecommendations';
@@ -26,7 +27,7 @@ export const HomeScreen: React.FC<HomeScreenProps> = ({ onOpenBrowse, onOpenMenu
   const [spotifyTracks, setSpotifyTracks] = useState<CatalogTrack[]>([]);
   const [spotifyMatches, setSpotifyMatches] = useState<{ tracks: CatalogTrack[]; songs: Array<Song | undefined> }>();
   const [spotifyStatus, setSpotifyStatus] = useState('Đang tải bảng xếp hạng Spotify…');
-  const [spotifyRefresh, setSpotifyRefresh] = useState(0);
+  const [homeRefresh, setHomeRefresh] = useState(0);
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState<string | null>(null);
   const [updateMessage, setUpdateMessage] = useState('');
@@ -80,7 +81,7 @@ export const HomeScreen: React.FC<HomeScreenProps> = ({ onOpenBrowse, onOpenMenu
       window.clearInterval(timer);
       document.removeEventListener('visibilitychange', refreshIfVisible);
     };
-  }, [spotifyRefresh]);
+  }, [homeRefresh]);
 
   useEffect(() => {
     if (!spotifyTracks.length) return;
@@ -273,9 +274,9 @@ export const HomeScreen: React.FC<HomeScreenProps> = ({ onOpenBrowse, onOpenMenu
         </div>
         <button type="button" className="icon-btn" onClick={() => {
           void load(selectedChip || undefined);
-          if (!selectedChip) setSpotifyRefresh(refresh => refresh + 1);
+          if (!selectedChip) setHomeRefresh(refresh => refresh + 1);
         }} disabled={loading}
-          aria-label="Làm mới đề xuất và Spotify" title="Làm mới đề xuất và Spotify">
+          aria-label="Làm mới đề xuất, Spotify và SoundCloud" title="Làm mới đề xuất, Spotify và SoundCloud">
           <RefreshCw size={18} className={loading ? 'spin' : ''} />
         </button>
       </header>
@@ -373,6 +374,8 @@ export const HomeScreen: React.FC<HomeScreenProps> = ({ onOpenBrowse, onOpenMenu
           </div>}
         </section>
       )}
+
+      {!selectedChip && <SoundCloudPicks refresh={homeRefresh} onOpenMenu={onOpenMenu} />}
 
       {history.length > 0 && !selectedChip && (
         <section className="home-section">

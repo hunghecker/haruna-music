@@ -1,5 +1,11 @@
 import { VISIONOS_CLIENT, VISIONOS_UA } from '../src/services/audioClient.js';
+import { createSoundCloud } from '../src/services/soundcloudCatalog.js';
 import type { IncomingMessage, ServerResponse } from 'node:http';
+
+const soundcloud = createSoundCloud(async (url, signal) => {
+  const res = await fetch(url, { signal, redirect: 'error' });
+  return { status: res.status, text: await res.text() };
+});
 
 interface StreamMeta {
   mimeType: string;
@@ -321,6 +327,27 @@ export async function handleMusicApi(req: IncomingMessage, res: ServerResponse, 
   const path = route || urlObj.pathname;
 
   res.setHeader('Access-Control-Allow-Origin', '*');
+
+  if (path === '/api/soundcloud.php') {
+    res.setHeader('Content-Type', 'application/json; charset=utf-8');
+    res.setHeader('Cache-Control', 'no-store');
+    const q = urlObj.searchParams.get('q')?.trim();
+    const id = urlObj.searchParams.get('id');
+    if (req.method !== 'GET' || (q ? q.length > 180 || id !== null : !id || !/^\d{1,16}$/.test(id))) {
+      res.writeHead(400).end(JSON.stringify({ error: 'Invalid SoundCloud request' }));
+      return;
+    }
+    const controller = new AbortController();
+    res.once('close', () => controller.abort());
+    const signal = AbortSignal.any([controller.signal, AbortSignal.timeout(15000)]);
+    try {
+      const result = q ? { songs: await soundcloud.search(q, signal) } : await soundcloud.stream(id!, signal);
+      res.end(JSON.stringify(result));
+    } catch {
+      if (!res.destroyed) res.writeHead(502).end(JSON.stringify({ error: 'SoundCloud unavailable' }));
+    }
+    return;
+  }
 
   if (path === '/api/apple-music.php') {
     res.setHeader('Content-Type', 'application/json; charset=utf-8');

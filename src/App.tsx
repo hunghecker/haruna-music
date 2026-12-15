@@ -1,3 +1,4 @@
+import { UpdateNotice } from './components/UpdateNotice';
 import { RecommendedSongs } from './components/RecommendedSongs';
 import React, { useState } from 'react';
 import { BottomNav } from './components/BottomNav';
@@ -36,6 +37,8 @@ const MochyShell: React.FC = () => {
   return (
     <div className={`mochy-app blur-${settings.glassBlur}`} data-theme={settings.theme === 'light' ? 'light' : 'dark'}>
       <main className={`mochy-main${currentSong ? playerClass : ''}`}>
+        {(import.meta.env.MODE === 'desktop' || import.meta.env.MODE === 'mobile') &&
+          <UpdateNotice settings={activeTab === 'settings' && !currentBrowseId} />}
         {currentBrowseId === SPOTIFY_VIETNAM_CHART ? (
           <SpotifyChartScreen onBack={() => setBrowseStack(prev => prev.slice(0, -1))} onOpenMenu={setMenuSong} />
         ) : currentBrowseId ? (

@@ -1,7 +1,7 @@
 import { islandPerformance } from './island-performance';
 import { app, dialog, Menu, shell } from 'electron';
 import { spawn, type ChildProcess } from 'node:child_process';
-import { existsSync, mkdirSync, readFileSync, renameSync, writeFileSync } from 'node:fs';
+import { existsSync, mkdirSync, rmSync, readFileSync, renameSync, writeFileSync } from 'node:fs';
 import { join } from 'node:path';
 
 export function installDynamicIsland() {
@@ -113,6 +113,7 @@ export function installDynamicIsland() {
     });
   }
 
+  const gpuFlag = join(app.getPath('userData'), 'use-gpu');
   const menu = Menu.buildFromTemplate([
     {
       label: 'Haruna',
@@ -141,6 +142,20 @@ export function installDynamicIsland() {
           click: () => { void shell.openExternal('https://github.com/AndrewQng/DynamicRust'); },
         },
         { type: 'separator' },
+        {
+          label: 'Tiết kiệm RAM (áp dụng khi mở lại)',
+          type: 'checkbox',
+          checked: !existsSync(gpuFlag),
+          click: item => {
+            try {
+              if (item.checked) rmSync(gpuFlag, { force: true });
+              else writeFileSync(gpuFlag, '1');
+            } catch {
+              item.checked = !item.checked;
+              dialog.showErrorBox('Haruna Music', 'Không lưu được tùy chọn tiết kiệm RAM.');
+            }
+          },
+        },
         { role: 'quit', label: 'Thoát Haruna' },
       ],
     },

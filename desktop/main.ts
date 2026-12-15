@@ -1,7 +1,7 @@
 import { app, BrowserWindow, dialog, session, shell } from 'electron';
 import { randomBytes } from 'node:crypto';
 import dns from 'node:dns';
-import { createReadStream } from 'node:fs';
+import { createReadStream, existsSync } from 'node:fs';
 import { createServer } from 'node:http';
 import { extname, join } from 'node:path';
 import { handleMusicApi } from '../server/music-api';
@@ -29,7 +29,7 @@ const contentPolicy = [
   'font-src https://fonts.gstatic.com',
   "img-src 'self' https: data: blob:",
   "media-src 'self' blob: https://*.sndcdn.com https://*.soundcloud.cloud",
-  "connect-src 'self' https://www.youtube.com https://*.sndcdn.com https://*.soundcloud.cloud",
+  "connect-src 'self' https://api.github.com https://www.youtube.com https://*.sndcdn.com https://*.soundcloud.cloud",
   'frame-src https://www.youtube.com',
   "base-uri 'none'",
   "frame-ancestors 'none'",
@@ -125,8 +125,10 @@ if (!app.requestSingleInstanceLock()) {
   app.quit();
 } else {
   if (process.platform === 'win32') {
+    // Read before Chromium initializes. Users can opt into GPU compositing from the Haruna menu.
+    if (!existsSync(join(app.getPath('userData'), 'use-gpu'))) app.disableHardwareAcceleration();
     // Keep Chromium/V8 memory footprint lean on Windows without affecting audio playback.
-    app.commandLine.appendSwitch('js-flags', '--max-old-space-size=256');
+    app.commandLine.appendSwitch('js-flags', '--max-old-space-size=256 --optimize-for-size');
     app.commandLine.appendSwitch('disk-cache-size', String(32 * 1024 * 1024));
     app.commandLine.appendSwitch('media-cache-size', String(24 * 1024 * 1024));
     app.commandLine.appendSwitch('renderer-process-limit', '2');

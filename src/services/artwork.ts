@@ -1,3 +1,18 @@
+/** Use the CDN's small variants only for list artwork. Keep the original as fallback. */
+export function thumbnailSources(src: string, size: number) {
+  if (!src) return [];
+  if (size > 160 || !src.startsWith('https://')) return [src];
+  const pixels = size <= 50 ? 100 : 320;
+  let small = src;
+  if (/^https:\/\/[\w.-]+\.(googleusercontent|ggpht)\.com\//i.test(src)) {
+    small = src.replace(/=w(\d+)-h(\d+)(?=-|$)/, (match, w, h) =>
+      +w === +h && +w > pixels ? '=w' + pixels + '-h' + pixels : match);
+  } else if (pixels === 100 && /^https:\/\/[\w-]+\.sndcdn\.com\//i.test(src)) {
+    small = src.replace('-t500x500.', '-large.');
+  }
+  return small === src ? [src] : [small, src];
+}
+
 export function getCoverSources(src: string): string[] {
   let url: URL;
   try {

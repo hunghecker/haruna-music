@@ -547,9 +547,15 @@ export async function handleMusicApi(req: IncomingMessage, res: ServerResponse, 
         body: JSON.stringify(body),
       });
       res.statusCode = upstream.status;
-      const text = await upstream.text();
-      res.end(text);
+      if (upstream.body && fallback) {
+        // Desktop catalogue responses can be several MB. Avoid duplicating the JSON as a JS string.
+        const { pipeline } = await import('node:stream/promises');
+        await pipeline(upstream.body, res);
+      } else {
+        res.end(await upstream.text());
+      }
     } catch (err) {
+      if (res.headersSent || res.destroyed) { res.destroy(); return; }
       res.statusCode = 502;
       res.end(JSON.stringify({ error: String(err) }));
     }

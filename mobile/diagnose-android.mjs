@@ -71,6 +71,24 @@ try {
     window.Audio.prototype = OriginalAudio.prototype;` });
   await send('Page.reload');
   await until('document.querySelector(".bottom-nav")');
+  if (process.env.VERIFY_SOUNDCLOUD === '1') {
+    await evaluate("document.querySelectorAll('.bottom-nav button')[1].click()");
+    await until("document.querySelector('.search-input')");
+    await evaluate(`(() => {
+      document.querySelector('[aria-label="Nguồn tìm kiếm"] button:last-child').click();
+      const input = document.querySelector('.search-input');
+      Object.getOwnPropertyDescriptor(HTMLInputElement.prototype,'value').set.call(input,'3 strikes terror jr');
+      input.dispatchEvent(new Event('input',{bubbles:true}));
+    })()`);
+    await evaluate("document.querySelector('form.search-bar').requestSubmit()");
+    await until("document.querySelector('.search-results .song-row')");
+    await evaluate("document.querySelector('.search-results .song-row').click()");
+    await until('window.__audios.some(a => !a.paused && a.currentTime > 12)');
+    console.log('SoundCloud playback passed 12 seconds');
+    await evaluate('window.__audios.find(a=>!a.paused).currentTime=45');
+    await until('window.__audios.some(a => !a.paused && !a.seeking && a.currentTime > 47)');
+    console.log('SoundCloud seek passed');
+  } else {
   await evaluate(`[...document.querySelectorAll('.bottom-nav button')].find(b=>b.textContent.includes('Thư viện')).click()`);
   await until(`[...document.querySelectorAll('.song-row')].some(row=>row.textContent.includes('Haruna playback check'))`);
   await evaluate(`[...document.querySelectorAll('.song-row')].find(row=>row.textContent.includes('Haruna playback check')).click()`);
@@ -124,8 +142,9 @@ try {
     }
   }
 
+  }
 } catch (e) { failure = String(e); }
-const state = await evaluate(`({text:document.body.innerText,rootChildren:document.getElementById('root')?.children.length,ua:navigator.userAgent,playEvents:window.__playEvents,mediaSession:'mediaSession' in navigator,metadata:typeof MediaMetadata,audios:window.__audios?.map(a=>({src:a.src ? new URL(a.src).pathname : '',paused:a.paused,time:a.currentTime,ready:a.readyState,error:a.error?.code})),iframes:[...document.querySelectorAll('iframe')].map(f=>f.src)})`);
+const state = await evaluate(`({text:document.body.innerText,rootChildren:document.getElementById('root')?.children.length,ua:navigator.userAgent,playEvents:window.__playEvents,mediaSession:'mediaSession' in navigator,metadata:typeof MediaMetadata,audios:window.__audios?.map(a=>({src:a.src ? new URL(a.src).protocol : '',paused:a.paused,time:a.currentTime,ready:a.readyState,error:a.error?.code})),iframes:[...document.querySelectorAll('iframe')].map(f=>f.src)})`);
 writeFileSync('android-report/report.json', JSON.stringify({ failure, state, events }, null, 2));
 const screenshot = await send('Page.captureScreenshot');
 writeFileSync('android-report/screen.png', Buffer.from(screenshot.data, 'base64'));

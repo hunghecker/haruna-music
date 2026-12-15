@@ -39,9 +39,11 @@ export function soundCloudPlayer(audio: HTMLAudioElement, id: string, controls: 
   let hls: import('hls.js').default | undefined;
   let timer: number | undefined;
   let pending = false;
+  let retryUrl: string | undefined;
 
   function clear() {
     pending = false;
+    retryUrl = undefined;
     window.clearTimeout(timer);
     controller?.abort();
     controller = undefined;
@@ -53,10 +55,21 @@ export function soundCloudPlayer(audio: HTMLAudioElement, id: string, controls: 
   }
   function fail() {
     if (!controller) return;
+    if (retryUrl && pending && !controls.blocked()) {
+      const url = retryUrl;
+      clear();
+      controller = new AbortController();
+      pending = true;
+      timer = window.setTimeout(fail, 12000);
+      audio.src = url;
+      void startAudio(controller.signal);
+      return;
+    }
     clear();
     controls.status(false, 'Không phát được bài này trên SoundCloud. Bấm Phát để thử lại.');
   }
   function playing() {
+    retryUrl = undefined;
     pending = false;
     window.clearTimeout(timer);
     controls.status(false, null);
@@ -80,14 +93,22 @@ export function soundCloudPlayer(audio: HTMLAudioElement, id: string, controls: 
     const result = native ? await native.stream(id, signal) : await request({ id }, signal);
     throwIfAborted(signal);
     if (!validAudioUrl(result.url)) throw Error('Invalid audio host');
-    if (result.hls && !audio.canPlayType('application/vnd.apple.mpegurl')) {
+    // Android WebView can report "maybe" for HLS but stall on fragmented AAC.
+    const canPlayHls = !!audio.canPlayType('application/vnd.apple.mpegurl');
+    const android = Capacitor.getPlatform() === 'android';
+    if (result.hls && (android || !canPlayHls)) {
+      if (android && canPlayHls) {
+        retryUrl = result.url;
+        window.clearTimeout(timer);
+        timer = window.setTimeout(fail, 10000);
+      }
       const { default: Hls } = await import('hls.js/light');
       throwIfAborted(signal);
       if (!Hls.isSupported()) throw Error('HLS unsupported');
       hls = new Hls({ enableWorker: false, maxBufferLength: 30, maxMaxBufferLength: 60, backBufferLength: 20 });
       hls.on(Hls.Events.ERROR, (_, data) => { if (data.fatal && !signal.aborted) fail(); });
-      hls.loadSource(result.url);
       hls.attachMedia(audio);
+      if (!signal.aborted) hls.loadSource(result.url);
     } else {
       audio.src = result.url;
     }

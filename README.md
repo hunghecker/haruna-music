@@ -1,53 +1,81 @@
 <div align="center">
-  <img src="public/images/haruna-logo.png" alt="Haruna Music" width="96" height="96">
+  <img src="public/images/haruna-logo.png" alt="" width="96" height="96">
   <h1>Haruna Music</h1>
-  <p>Trình phát nhạc cho Windows và trình duyệt với lời đồng bộ, thư viện cá nhân và tùy chỉnh trình phát.</p>
-  <p><a href="https://github.com/hunghecker/haruna-music/releases/latest">Tải cho Windows</a> · <a href="https://qhung.id.vn/">Mở trình phát web</a></p>
+  <p>Nghe nhạc từ YouTube Music, SoundCloud và thư viện cá nhân trên Windows, Android và web.</p>
+  <p><a href="https://github.com/hunghecker/haruna-music/releases/latest"><strong>Tải cho Windows và Android</strong></a> · <a href="https://qhung.id.vn/">Nghe trên web</a> · <a href="https://github.com/hunghecker/haruna-music/issues">Báo lỗi</a></p>
 </div>
 
-## Tính năng
+## Chọn bản tải
 
-- **Khám phá và tìm kiếm** nhạc trên YouTube Music, xem đề xuất theo tâm trạng và lịch sử nghe.
-- **Lời bài hát đồng bộ** theo dòng hoặc từng chữ khi nguồn lời có mốc tương ứng. Bấm vào một dòng để tua tới đoạn đó.
-- **Trình phát tùy chỉnh** với hàng đợi, chuyển bài crossfade, bộ cân bằng 5 băng tần và hẹn giờ tắt.
-- **Thư viện cá nhân** cho bài yêu thích, lịch sử, playlist và tệp nhạc trên máy. Nhập album hoặc playlist công khai từ Spotify, Apple Music và YouTube. Haruna tìm bản phát tương ứng trên YouTube Music.
-- **Tổng kết năm** dựa trên lịch sử nghe trong Haruna.
+Mở [bản phát hành mới nhất](https://github.com/hunghecker/haruna-music/releases/latest) và tìm tệp phù hợp trong mục **Assets**.
 
-## Cài đặt trên Windows
+| Thiết bị | Tệp | Cách dùng |
+| --- | --- | --- |
+| Windows x64 | `Haruna-Music-Setup-…-Windows-x64.exe` | Cài đặt và tạo lối tắt. |
+| Windows x64 | `Haruna-Music-…-Windows-x64.exe` | Bản portable, mở trực tiếp sau khi thoát bản đang chạy. |
+| Android | `Haruna-Music-…-Android-test.apk` | APK cài thủ công. Đọc hướng dẫn sao lưu bên dưới trước khi nâng cấp. |
 
-Mở [GitHub Releases](https://github.com/hunghecker/haruna-music/releases/latest) và chọn một trong hai bản cho Windows x64.
+Hai tệp Windows chưa ký số. APK dùng chữ ký thử nghiệm và có thể đổi chữ ký giữa các lần build. Bạn có thể đối chiếu mã SHA-256 của tệp tải về với `SHA256SUMS.txt` trong cùng bản phát hành.
 
-| Bản tải | Cách sử dụng |
-| --- | --- |
-| **Setup** | Chạy bộ cài để chọn thư mục và tạo lối tắt trên Desktop và Start Menu. |
-| **Portable** | Mở trực tiếp file .exe. |
+## Sao lưu và cập nhật
 
-Bản Windows mặc định tắt hiệu ứng kính mờ cho hồ sơ mới. Bạn có thể bật lại trong **Cài đặt**. Thư viện được lưu trên thiết bị. Mục **Sao lưu và khôi phục** chuyển được cài đặt, bài yêu thích, playlist và lịch sử giữa bản web và Windows. Tệp nhạc cục bộ cần nhập riêng.
+1. Mở **Haruna → Giới thiệu & Cài đặt → Backup & Restore → Export Library**.
+2. Lưu tệp JSON bên ngoài thư mục ứng dụng. Kiểm tra tệp trước khi gỡ bản cũ. Bản sao lưu gồm playlist, bài yêu thích, lịch sử và cài đặt. Hãy lưu riêng các tệp nhạc cá nhân.
+3. Trên Android, nếu chữ ký khác nhau, hãy gỡ bản cũ sau khi sao lưu rồi cài APK mới. Chọn **Import Backup** để khôi phục thư viện.
 
-## Phát triển
+Từ **1.3.5**, Windows và Android kiểm tra phiên bản trên GitHub khi mở ứng dụng và định kỳ khi ứng dụng hiển thị. Chọn **Xem bản mới** để mở trang tải hoặc **Để sau** để hoãn nhắc 24 giờ. Bạn cũng có thể chọn **Kiểm tra cập nhật** trong phần cài đặt. Các bản cũ hơn cần cập nhật thủ công lần đầu.
+
+## Nghe nhạc
+
+- **Chọn nguồn** trong mục Tìm kiếm. Chọn **Haruna** để tìm trên YouTube Music hoặc **SoundCloud** để tìm bài công khai có thể phát đầy đủ. Khả năng phát tùy thuộc vào bài hát, khu vực và dịch vụ cung cấp.
+- **Khám phá** mục *SoundCloud dành cho bạn* trên trang chủ. Bấm nút làm mới để đổi tối đa 8 gợi ý mà vẫn nghe tiếp bài hiện tại. Với bài YouTube Music, bạn có thể bật tự phát tiếp trong hàng đợi.
+- **Theo dõi lời** theo dòng hoặc từng chữ khi có dữ liệu đồng bộ. Chạm vào dòng lời để tua. Trên Windows, mở menu **Haruna** để bật Dynamic Island và tùy chỉnh cách hiển thị lời.
+- **Quản lý thư viện** bằng playlist, bài yêu thích và nhạc trên máy. Khi nhập liên kết công khai từ Spotify hoặc Apple Music, Haruna tìm bản phát tương ứng trên YouTube Music.
+- **Tùy chỉnh âm thanh** với bộ cân bằng 5 băng tần và hẹn giờ tắt. Chuyển bài mượt (crossfade) không áp dụng khi một trong hai bài đến từ SoundCloud.
+
+## Điểm mới trong 1.3.5
+
+**Android** ưu tiên hls.js để phát SoundCloud. Nếu quá trình khởi động gặp lỗi hoặc đứng ở 0:00, Haruna thử trình phát HLS của hệ thống khi thiết bị hỗ trợ.
+
+**Windows** tải ảnh nhỏ khi sắp cuộn tới và bật mặc định chế độ tiết kiệm RAM. Nếu hiệu ứng kém mượt hoặc CPU tăng, bỏ chọn **Haruna → Tiết kiệm RAM** rồi mở lại ứng dụng để dùng tăng tốc GPU.
+
+## Chạy từ mã nguồn
+
+Dùng Node.js 22 và npm như trong [quy trình build](.github/workflows/cross-platform.yml).
 
 ```bash
 npm ci
+npm run desktop:test
 npm run dev
 ```
 
-Vite chạy frontend và API Node cục bộ. Trên Windows x64, chạy `npm run desktop:start` để mở ứng dụng và `npm run desktop:package` để tạo bộ cài cùng bản portable trong `release-desktop/`.
+Vite chạy giao diện React và API Node cục bộ. Mở địa chỉ hiện trong terminal.
 
-### Triển khai web
+| Mục tiêu | Lệnh | Kết quả |
+| --- | --- | --- |
+| Windows | `npm run desktop:start` | Chạy ứng dụng Electron trên máy |
+| Đóng gói Windows x64 | `npm run desktop:package` | Setup và portable trong `release-desktop/` |
+| Android | `npm run mobile:android` | Build giao diện và đồng bộ dự án Capacitor trong `android/` |
+| Hosting PHP | `npm run build` | Tệp web và API PHP trong `dist/` |
+| Vercel | `npm run build -- --mode vercel` | Giao diện dùng Node Function theo [vercel.json](vercel.json) |
 
-- **Vercel** dùng cấu hình `vercel.json` để build frontend và chuyển các yêu cầu API tới Node Function.
-- **Apache hoặc LiteSpeed có PHP** chạy `npm run build` rồi tải toàn bộ nội dung thư mục `dist/` lên thư mục gốc của website, bao gồm `api/` và `.htaccess`.
+### Android
 
-## Giấy phép
+Cài JDK 21, Android SDK Platform 36 và Build Tools 36.0.0. Sau `npm run mobile:android`, chạy lệnh sau trong Windows PowerShell.
 
-Phát hành theo [GPL-3.0](LICENSE).
+```powershell
+Set-Location android
+.\gradlew.bat assembleDebug
+```
 
-### Dynamic Island và tài nguyên (1.1.5)
+Trên Linux, dùng `cd android && ./gradlew assembleDebug`. APK nằm ở `android/app/build/outputs/apk/debug/app-debug.apk`. Để đổi máy chủ API mặc định `https://qhung.id.vn`, đặt `VITE_MOBILE_API_ORIGIN` thành địa chỉ HTTPS trước khi build.
 
-Bản Windows tích hợp DynamicRust v1.7.3 chính thức, kiểm tra SHA-256 khi chuẩn bị tài nguyên và tải lại source/LICENSE/NOTICE theo đúng phiên bản. Preset đặt `memoryMode=ultra-low`, giới hạn tối đa 60 FPS và giữ mức thấp hơn nếu đã chọn; không thay đổi vị trí hay offset lời hiện có.
+### Web
 
-Karaoke ngừng cập nhật khi phần giao diện bị ẩn. Căn lời MV chỉ giải mã một bản âm thanh tại một thời điểm, kể cả khi chuyển bài nhanh, và không giữ các chunk nén sau khi ghép dữ liệu. Giảm đỉnh cấp phát không đồng nghĩa tổng RAM sẽ luôn giảm ở mọi trạng thái; cần đo cả cây tiến trình Haruna và Island. Chạy `npm run desktop:test` để kiểm tra các giới hạn tài nguyên này.
+Với Apache hoặc LiteSpeed, dùng PHP 8.1 trở lên và bật cURL. Tải **nội dung** của `dist/` vào thư mục gốc của website, gồm cả `.htaccess`, `api/` và `assets/`. Với Vercel, kết nối kho mã nguồn và giữ cấu hình trong `vercel.json`.
 
-### Đề xuất bài hát (1.3.0)
+## Nguồn và giấy phép
 
-Sau khi chọn một bài online, Haruna lấy radio liên quan từ YouTube Music và hiển thị ở trang chủ cùng tab Hàng đợi. Bấm tên bài để phát ngay hoặc nút thêm để đưa vào cuối hàng đợi. Tự phát tiếp có thể bật/tắt ngay trong phần đề xuất; khi bật, app nối tối đa 5 bài mới khi tới bài cuối, giữ thứ tự playlist hiện có, loại bài trùng và bỏ kết quả cũ khi đổi bài. Bài nhạc lưu trên máy không gửi đi để tìm radio. Nếu API lỗi, phần đề xuất có nút thử lại.
+Haruna phát triển từ [Mochy Music](https://github.com/realidkroo/mochy-music). Phần SoundCloud tham khảo [MotlySCL](https://github.com/motly-suana/MotlySCL) và dùng [hls.js](https://github.com/video-dev/hls.js). Bản Windows tích hợp [DynamicRust 1.7.3](https://github.com/AndrewQng/DynamicRust/releases/tag/v1.7.3).
+
+Mã nguồn Haruna được phát hành theo [GPL-3.0](LICENSE). Xem [NOTICE](NOTICE) để biết thêm về các thành phần đi kèm.

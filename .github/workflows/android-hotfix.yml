@@ -22,6 +22,10 @@ jobs:
       - name: Isolate the test install from the user's library
         run: sed -i 's/vn.id.qhung.harunamusic/vn.id.qhung.harunamusic.soundcloudtest/g; s/Haruna Music/Haruna SC Test/g' capacitor.config.ts
       - run: npm ci && npm run desktop:test && npm run mobile:android
+      - name: Prefer Google's Maven Central mirror on shared runners
+        run: |
+          sed -i "s|mavenCentral()|maven { url 'https://maven-central.storage-download.googleapis.com/maven2/' }; mavenCentral()|g" \
+            android/build.gradle android/capacitor-cordova-android-plugins/build.gradle node_modules/@capacitor/android/capacitor/build.gradle
       - run: chmod +x android/gradlew && cd android && ./gradlew assembleDebug --no-daemon
       - name: Package APK
         run: |

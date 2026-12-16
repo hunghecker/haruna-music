@@ -143,7 +143,7 @@ async function fixture(request = async () => visitor) {
     await new Promise(resolve => setImmediate(resolve));
   };
   const { watchMobileStream } = await load('mobile', true, request, 'mobileRecovery', { window, navigator });
-  const audio = Object.assign(new EventTarget(), { paused: false, readyState: 0, src: 'https://qhung.id.vn/api/stream.php?id=nlsvcTYXUAE',
+  const audio = Object.assign(new EventTarget(), { paused: false, readyState: 0, buffered: { length: 0 }, src: 'https://qhung.id.vn/api/stream.php?id=nlsvcTYXUAE',
     pause() { this.paused = true; }, async play() { this.paused = false; this.dispatchEvent(new Event('play')); } });
   const states = [], loads = [];
   const recovery = watchMobileStream(audio, 'nlsvcTYXUAE', audio.src, {
@@ -164,6 +164,9 @@ test('Android waits for contiguous audio through the first burst, then plays onc
   assert.equal(f.recovery.pending, true);
   assert.equal(plays, 0);
   end = 6;
+  f.audio.dispatchEvent(new Event('canplaythrough'));
+  assert.equal(plays, 0);
+  end = 8;
   for (const event of ['progress', 'canplay', 'playing']) f.audio.dispatchEvent(new Event(event));
   assert.equal(f.recovery.pending, false);
   assert.equal(plays, 1);
@@ -178,7 +181,7 @@ test('Android starts short tracks immediately and bounds the wait for restricted
     Object.assign(f.audio, { paused: true, currentTime: 0, playbackRate: 1, duration,
       buffered: { length: 1, start: () => 0, end: () => 3 } });
     f.recovery.start();
-    if (duration > 3) await f.fire(3200);
+    if (duration > 3) await f.fire(8500);
     assert.equal(f.audio.paused, false);
     f.recovery.dispose();
   }
@@ -214,6 +217,9 @@ test('stalled playback switches to audio, refreshes the host once, then stops wi
   assert.match(f.states.at(-1)[1], /Bấm Phát/);
   f.recovery.play();
   assert.equal(f.loads.length, 3);
+  assert.equal(f.recovery.pending, true);
+  await f.fire(8500);
+  assert.equal(f.audio.paused, false);
   f.recovery.dispose();
 });
 
@@ -241,4 +247,21 @@ test('switching songs during native resolution discards the old result', async (
   await new Promise(resolve => setImmediate(resolve));
   assert.equal(f.loads.length, 0);
   assert.equal(f.timers.size, 0);
+});
+
+test('Android selects device stream before starting and uses native host fallback', async () => {
+  for (const direct of [true, false]) {
+    const f = await fixture(async o => o.url.includes('visitor_id') ? visitor : player(direct ? 'OK' : 'ERROR', media));
+    Object.assign(f.audio, {paused:true, currentTime:0, duration:120, playbackRate:1});
+    f.recovery.startNative();
+    await new Promise(resolve => setImmediate(resolve));
+    const url = new URL(f.audio.src, 'https://localhost');
+    assert.equal(url.pathname, '/_capacitor_http_interceptor_');
+    assert.equal(url.searchParams.get('u'), direct ? media : 'https://qhung.id.vn/api/stream.php?id=nlsvcTYXUAE');
+    assert.equal(f.audio.paused, true);
+    f.audio.buffered = {length:1,start:()=>0,end:()=>10};
+    f.audio.dispatchEvent(new Event('progress'));
+    assert.equal(f.audio.paused, false);
+    f.recovery.dispose();
+  }
 });

@@ -1,3 +1,5 @@
+import { MediaSession as androidSession } from '@capgo/capacitor-media-session';
+import { Capacitor } from '@capacitor/core';
 import { useRecommendations } from '../hooks/useRecommendations';
 import { extendRelatedQueue, relatedSongs } from '../services/recommendations';
 import { soundCloudPlayer } from '../services/soundcloud';
@@ -517,7 +519,7 @@ export const PlayerProvider: React.FC<{ children: React.ReactNode }> = ({ childr
     setHistory(addToPlayHistory(currentSong));
     setStats(incrementPlayCount());
 
-    if ('mediaSession' in navigator) {
+    if (!nativeMedia && 'mediaSession' in navigator) {
       navigator.mediaSession.metadata = new MediaMetadata({
         title: currentSong.title,
         artist: currentSong.artist,
@@ -546,7 +548,7 @@ export const PlayerProvider: React.FC<{ children: React.ReactNode }> = ({ childr
         }
         localObjectUrlRef.current = blobUrl;
         src = blobUrl;
-      } else if (!soundCloudId(currentSong.id)) {
+      } else if (!nativeMedia && !soundCloudId(currentSong.id)) {
         src = getStreamUrl(currentSong.id);
       }
 
@@ -598,7 +600,8 @@ export const PlayerProvider: React.FC<{ children: React.ReactNode }> = ({ childr
     const recovery = sc ? soundCloudPlayer(audio, sc, controls)
       : watchMobileStream(audio, currentSong.id, getStreamUrl(currentSong.id), controls);
     managedStream.current = recovery;
-    recovery.start();
+    if (nativeMedia && "startNative" in recovery) recovery.startNative();
+    else recovery.start();
     return () => {
       recovery.dispose();
       managedStream.current = null;
@@ -800,7 +803,7 @@ export const PlayerProvider: React.FC<{ children: React.ReactNode }> = ({ childr
     const elements = decks.current;
     elements.forEach(element => element.addEventListener('ended', onEnded));
 
-    if ('mediaSession' in navigator) {
+    if (!nativeMedia && 'mediaSession' in navigator) {
       navigator.mediaSession.setActionHandler('play', () => {
         blockAutoplayRef.current = false;
         if (embeddedPlayer.current) {
@@ -934,6 +937,77 @@ export const PlayerProvider: React.FC<{ children: React.ReactNode }> = ({ childr
     audio.currentTime = position;
     setCurrentTime(position);
   }, [cancelCrossfade, setCurrentTime]);
+
+  // Android WebView metadata alone does not publish a system media notification.
+  useEffect(() => {
+    if (!nativeMedia) return;
+    void androidSession.setMetadata({
+      title: currentSong?.title || '',
+      artist: currentSong?.artist || '',
+      album: currentSong?.album || 'Haruna Music',
+    }).catch(console.warn);
+  }, [currentSong]);
+
+  // The native plugin treats even "paused" as a request to start a foreground
+  // service. Never start it while loading or rebind it when duration changes.
+  const sessionStarted = useRef(false);
+  const hasSong = Boolean(currentSong);
+  useEffect(() => {
+    if (!nativeMedia || (!sessionStarted.current && (!hasSong || !isPlaying))) return;
+    sessionStarted.current = hasSong;
+    void androidSession.setPlaybackState({
+      playbackState: !hasSong ? 'none' : isPlaying ? 'playing' : 'paused',
+    }).catch(console.warn);
+  }, [hasSong, isPlaying]);
+
+  useEffect(() => {
+    if (!nativeMedia || !currentSong || !Number.isFinite(duration) || duration <= 0) return;
+    const sync = () => {
+      void androidSession.setPositionState({
+        duration, position: Math.min(duration, Math.max(0, getPlaybackTime())),
+        playbackRate: audioRef.current?.playbackRate || 1,
+      }).catch(console.warn);
+    };
+    sync();
+    const audio = audioRef.current;
+    audio?.addEventListener('seeked', sync);
+    audio?.addEventListener('ratechange', sync);
+    return () => {
+      audio?.removeEventListener('seeked', sync);
+      audio?.removeEventListener('ratechange', sync);
+    };
+  }, [currentSong, duration, isPlaying, getPlaybackTime]);
+
+  const nativeNavigation = useRef({ nextTrack, prevTrack, seekTo });
+  useEffect(() => {
+    nativeNavigation.current = { nextTrack, prevTrack, seekTo };
+  }, [nextTrack, prevTrack, seekTo]);
+
+  useEffect(() => {
+    if (!nativeMedia) return;
+    const handlers = {
+      play: () => {
+        blockAutoplayRef.current = false;
+        void audioCtxRef.current?.resume().catch(() => {});
+        if (managedStream.current) managedStream.current.play();
+        else void audioRef.current?.play().catch(() => {});
+      },
+      pause: () => {
+        if (managedStream.current) managedStream.current.pause();
+        else audioRef.current?.pause();
+      },
+      nexttrack: () => nativeNavigation.current.nextTrack(),
+      previoustrack: () => nativeNavigation.current.prevTrack(),
+      seekto: ({ seekTime }: { seekTime?: number | null }) => {
+        if (seekTime != null) nativeNavigation.current.seekTo(seekTime);
+      },
+    };
+    const keys = Object.keys(handlers) as (keyof typeof handlers)[];
+    for (const action of keys) void androidSession.setActionHandler({ action }, handlers[action]);
+    return () => {
+      for (const action of keys) void androidSession.setActionHandler({ action }, null);
+    };
+  }, []);
 
   useEffect(() => {
     if (import.meta.env.MODE !== 'desktop' || !('mediaSession' in navigator)) return;
@@ -1249,3 +1323,5 @@ export function useListeningStats(): ListeningStats {
   const { listeningStats } = usePlayer();
   return useSyncExternalStore(listeningStats.subscribe, listeningStats.getSnapshot);
 }
+
+const nativeMedia = import.meta.env.MODE === 'mobile' && Capacitor.getPlatform() === 'android';

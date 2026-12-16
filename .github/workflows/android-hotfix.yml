@@ -19,8 +19,12 @@ jobs:
       - uses: android-actions/setup-android@v3
         with:
           packages: platform-tools platforms;android-36 build-tools;36.0.0
+      - name: Test a truncated audio transfer
+        run: |
+          javac -d "$RUNNER_TEMP" mobile/RangeStream.java mobile/RangeStreamTest.java
+          java -cp "$RUNNER_TEMP" vn.id.qhung.playback.RangeStreamTest
       - name: Isolate the test install from the user's library
-        run: sed -i 's/vn.id.qhung.harunamusic/vn.id.qhung.harunamusic.soundcloudtest/g; s/Haruna Music/Haruna SC Test/g' capacitor.config.ts
+        run: sed -i 's/vn.id.qhung.harunamusic/vn.id.qhung.harunamusic.buffertest/g; s/Haruna Music/Haruna Buffer Test/g' capacitor.config.ts
       - run: npm ci && npm run desktop:test && npm run mobile:android
       - name: Prefer Google's Maven Central mirror on shared runners
         run: |
@@ -31,7 +35,7 @@ jobs:
         run: |
           mkdir -p release-mobile
           VERSION=$(node -p "require('./package.json').version")
-          cp android/app/build/outputs/apk/debug/app-debug.apk "release-mobile/Haruna-Music-${VERSION}-Android-SoundCloud-test.apk"
+          cp android/app/build/outputs/apk/debug/app-debug.apk "release-mobile/Haruna-Music-${VERSION}-Android-Buffer-test.apk"
       - name: Enable KVM
         run: |
           echo 'KERNEL=="kvm", GROUP="kvm", MODE="0666", OPTIONS+="static_node=kvm"' | sudo tee /etc/udev/rules.d/99-kvm4all.rules
@@ -40,7 +44,7 @@ jobs:
       - uses: reactivecircus/android-emulator-runner@v2
         env:
           LEGACY_ABORT: '1'
-          VERIFY_SOUNDCLOUD: '1'
+          VERIFY_NOTIFICATION: '1'
         with:
           api-level: 31
           arch: x86_64
@@ -48,8 +52,12 @@ jobs:
           disable-animations: true
           script: |
             adb install release-mobile/*.apk
-            adb shell am start -n vn.id.qhung.harunamusic.soundcloudtest/.MainActivity
-            node mobile/diagnose-android.mjs
+            adb shell am start -n vn.id.qhung.harunamusic.buffertest/.MainActivity
+            node mobile/diagnose-android.mjs || { adb logcat -b crash -d | sed -E "s@https?://[^ ]+@[url]@g" | tail -100; exit 1; }
+            mv android-report android-first-start
+            adb shell pm clear vn.id.qhung.harunamusic.buffertest
+            adb shell am start -n vn.id.qhung.harunamusic.buffertest/.MainActivity
+            node mobile/diagnose-android.mjs || { adb logcat -b crash -d | sed -E "s@https?://[^ ]+@[url]@g" | tail -100; exit 1; }
       - uses: actions/upload-artifact@v4
         if: always()
         with:
@@ -57,3 +65,4 @@ jobs:
           path: |
             release-mobile/*.apk
             android-report/
+            android-first-start/

@@ -33,6 +33,12 @@ Từ **1.3.5**, Windows và Android kiểm tra phiên bản trên GitHub khi m�
 - **Quản lý thư viện** bằng playlist, bài yêu thích và nhạc trên máy. Khi nhập liên kết công khai từ Spotify hoặc Apple Music, Haruna tìm bản phát tương ứng trên YouTube Music.
 - **Tùy chỉnh âm thanh** với bộ cân bằng 5 băng tần và hẹn giờ tắt. Chuyển bài mượt (crossfade) không áp dụng khi một trong hai bài đến từ SoundCloud.
 
+## Điểm mới trong 1.3.6
+
+- **Android** giảm tình trạng khựng ở giây thứ 3 khi nghe từ nguồn Haruna. Nếu kết nối với qhung.id.vn bị ngắt giữa chừng, ứng dụng thử tải tiếp từ vị trí còn thiếu. Trên mạng chậm, bài hát có thể mất thêm vài giây để bắt đầu.
+- **Thông báo Android** hiển thị tên bài hát, nghệ sĩ và các nút điều khiển phát nhạc.
+- **Windows x64** có bản cài đặt và bản portable. Các thay đổi phát nhạc trong đợt này tập trung vào Android.
+
 ## Điểm mới trong 1.3.5
 
 **Android** ưu tiên hls.js để phát SoundCloud. Nếu quá trình khởi động gặp lỗi hoặc đứng ở 0:00, Haruna thử trình phát HLS của hệ thống khi thiết bị hỗ trợ.

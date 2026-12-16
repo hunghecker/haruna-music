@@ -948,12 +948,20 @@ export const PlayerProvider: React.FC<{ children: React.ReactNode }> = ({ childr
     }).catch(console.warn);
   }, [currentSong]);
 
+  // The native plugin treats even "paused" as a request to start a foreground
+  // service. Never start it while loading or rebind it when duration changes.
+  const sessionStarted = useRef(false);
+  const hasSong = Boolean(currentSong);
   useEffect(() => {
-    if (!nativeMedia) return;
+    if (!nativeMedia || (!sessionStarted.current && (!hasSong || !isPlaying))) return;
+    sessionStarted.current = hasSong;
     void androidSession.setPlaybackState({
-      playbackState: !currentSong ? 'none' : isPlaying ? 'playing' : 'paused',
+      playbackState: !hasSong ? 'none' : isPlaying ? 'playing' : 'paused',
     }).catch(console.warn);
-    if (!currentSong || !Number.isFinite(duration) || duration <= 0) return;
+  }, [hasSong, isPlaying]);
+
+  useEffect(() => {
+    if (!nativeMedia || !currentSong || !Number.isFinite(duration) || duration <= 0) return;
     const sync = () => {
       void androidSession.setPositionState({
         duration, position: Math.min(duration, Math.max(0, getPlaybackTime())),

@@ -19,6 +19,10 @@ jobs:
       - uses: android-actions/setup-android@v3
         with:
           packages: platform-tools platforms;android-36 build-tools;36.0.0
+      - name: Test a truncated audio transfer
+        run: |
+          javac -d "$RUNNER_TEMP" mobile/RangeStream.java mobile/RangeStreamTest.java
+          java -cp "$RUNNER_TEMP" vn.id.qhung.playback.RangeStreamTest
       - name: Isolate the test install from the user's library
         run: sed -i 's/vn.id.qhung.harunamusic/vn.id.qhung.harunamusic.buffertest/g; s/Haruna Music/Haruna Buffer Test/g' capacitor.config.ts
       - run: npm ci && npm run desktop:test && npm run mobile:android

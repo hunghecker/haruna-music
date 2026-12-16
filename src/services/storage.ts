@@ -1,3 +1,4 @@
+import { exportRecap, restoreRecap } from './recap';
 import type { AppSettings, ListeningStats, Song, UserPlaylist } from '../types/music';
 
 const DB_NAME = 'mochy_music_web_db';
@@ -245,6 +246,7 @@ export function exportLibraryBackup(): string {
       liked: getLikedSongs(),
       playlists: getPlaylists(),
       history: getPlayHistory(),
+      recap: exportRecap(),
     },
     null,
     2,
@@ -254,6 +256,7 @@ export function exportLibraryBackup(): string {
 export function importLibraryBackup(jsonText: string): boolean {
   try {
     const data = JSON.parse(jsonText);
+    restoreRecap(data.recap);
     if (data.settings) saveSettings({ ...DEFAULT_SETTINGS, ...data.settings });
     if (Array.isArray(data.liked)) saveLikedSongs(data.liked);
     if (Array.isArray(data.playlists)) savePlaylists(data.playlists);

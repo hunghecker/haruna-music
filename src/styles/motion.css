@@ -37,13 +37,9 @@
 
   .screen { animation: content-in 250ms var(--ease-arrive); }
   .search-results, .suggestions-list, .lib-section, .screen > .songs-list,
-  .detail-hero, .recap-page, .album-import-form, .edit-name-box, .context-actions > .new-pl-row,
+  .detail-hero, .album-import-form, .edit-name-box, .context-actions > .new-pl-row,
   .fp-inner > :is(.fp-main, .fp-lyrics, .fp-queue) {
     animation: content-in 200ms var(--ease-arrive);
-  }
-  .recap-bar-wrap > span {
-    transform-origin: bottom;
-    animation: bar-in 430ms var(--ease-arrive);
   }
   .mini-player { animation: panel-in 290ms var(--ease-settle); }
   .full-player { animation: panel-in 300ms var(--ease-arrive); }
@@ -116,7 +112,6 @@
   from { opacity: 0; transform: translateY(-6px) scale(.98); }
 }
 @keyframes scrim-in { from { opacity: 0; } to { opacity: 1; } }
-@keyframes bar-in { from { transform: scaleY(0); } }
 @keyframes icon-in { from { opacity: .4; transform: scale(.7); } }
 @keyframes heart-beat {
   0% { transform: scale(.85); }

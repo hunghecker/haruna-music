@@ -33,6 +33,15 @@ Từ **1.3.5**, Windows và Android kiểm tra phiên bản trên GitHub khi m�
 - **Quản lý thư viện** bằng playlist, bài yêu thích và nhạc trên máy. Khi nhập liên kết công khai từ Spotify hoặc Apple Music, Haruna tìm bản phát tương ứng trên YouTube Music.
 - **Tùy chỉnh âm thanh** với bộ cân bằng 5 băng tần và hẹn giờ tắt. Chuyển bài mượt (crossfade) không áp dụng khi một trong hai bài đến từ SoundCloud.
 
+## Điểm mới trong 1.3.7
+
+Mở **Haruna → Recap** để nhìn lại năm âm nhạc của bạn. Số phần hiển thị tùy vào lịch sử nghe trên thiết bị.
+
+- Khám phá tối đa 18 phần, từ bài hát dẫn đầu mỗi tháng, câu đố đến nghệ sĩ và gu nghe của bạn.
+- Phát lại bài hát, thả tim và lưu playlist gồm tối đa 50 bài nghe lâu nhất.
+- Lưu hoặc chia sẻ thẻ Tổng kết và Gu nghe ở độ phân giải 1080×1920.
+- Bản sao lưu thư viện từ 1.3.7 lưu thêm lịch sử Recap theo tháng.
+
 ## Điểm mới trong 1.3.6
 
 - **Android** giảm tình trạng khựng ở giây thứ 3 khi nghe từ nguồn Haruna. Nếu kết nối với qhung.id.vn bị ngắt giữa chừng, ứng dụng thử tải tiếp từ vị trí còn thiếu. Trên mạng chậm, bài hát có thể mất thêm vài giây để bắt đầu.

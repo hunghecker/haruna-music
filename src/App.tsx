@@ -53,7 +53,7 @@ const MochyShell: React.FC = () => {
             {activeTab === 'home' && <><HomeScreen onOpenBrowse={openBrowse} onOpenMenu={setMenuSong} /><div className="home-related"><RecommendedSongs /></div></>}
             {activeTab === 'search' && <SearchScreen onOpenBrowse={openBrowse} onOpenMenu={setMenuSong} />}
             {activeTab === 'library' && <LibraryScreen onOpenMenu={setMenuSong} />}
-            {activeTab === 'mochy' && <MochyScreen onOpenSettings={() => setActiveTab('settings')} />}
+            {activeTab === 'mochy' && <MochyScreen onExplore={() => handleTabSelect('search')} onOpenSettings={() => setActiveTab('settings')} />}
             {activeTab === 'settings' && <SettingsScreen onBack={() => setActiveTab('mochy')} />}
           </>
         )}

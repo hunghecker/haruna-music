@@ -1,15 +1,16 @@
 import { version } from '../../package.json';
 import React, { useState } from 'react';
-import { ChevronLeft, ChevronRight, Pencil, Settings as SettingsIcon, CalendarDays } from 'lucide-react';
+import { ChevronLeft, ChevronRight, Pencil, Settings as SettingsIcon } from 'lucide-react';
 import { ArtworkThumb, HarunaLogo } from '../components/MochyIcons';
 import { useListeningStats, usePlayer } from '../context/PlayerContext';
-import { YearRecap } from './YearRecap';
+import { RecapEntry, YearRecap } from './YearRecap';
 
 interface MochyScreenProps {
   onOpenSettings: () => void;
+  onExplore: () => void;
 }
 
-export const MochyScreen: React.FC<MochyScreenProps> = ({ onOpenSettings }) => {
+export const MochyScreen: React.FC<MochyScreenProps> = ({ onOpenSettings, onExplore }) => {
   const { settings, updateSettings, history, playSong } = usePlayer();
   const stats = useListeningStats();
   const [showStats, setShowStats] = useState(false);
@@ -31,13 +32,10 @@ export const MochyScreen: React.FC<MochyScreenProps> = ({ onOpenSettings }) => {
     setEditingName(false);
   };
 
-  if (showRecap) return <YearRecap onBack={() => setShowRecap(false)} />;
-
-  const recapButton = (
-    <button type="button" className="mochy-stat-card recap-entry" onClick={() => setShowRecap(true)}>
-      <CalendarDays size={22} /> <span>Recap năm</span> <ChevronRight size={18} />
-    </button>
-  );
+  const recapButton = <>
+    <RecapEntry onOpen={() => setShowRecap(true)} />
+    {showRecap && <YearRecap onExplore={onExplore} onBack={() => setShowRecap(false)} />}
+  </>;
 
   if (showStats) {
     return (

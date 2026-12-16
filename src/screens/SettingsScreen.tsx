@@ -1,3 +1,4 @@
+import { saveFile } from '../services/shareFile';
 import { apiFetch } from '../services/apiUrl';
 import React, { useRef, useState } from 'react';
 import { ChevronLeft, CheckCircle2, Download, ExternalLink, Server, Upload } from 'lucide-react';
@@ -24,15 +25,14 @@ export const SettingsScreen: React.FC<{ onBack: () => void }> = ({ onBack }) => 
     }
   };
 
-  const handleExport = () => {
-    const data = exportLibraryBackup();
-    const blob = new Blob([data], { type: 'application/json' });
-    const url = URL.createObjectURL(blob);
-    const a = document.createElement('a');
-    a.href = url;
-    a.download = `haruna-backup-${new Date().toISOString().slice(0, 10)}.json`;
-    a.click();
-    URL.revokeObjectURL(url);
+  const handleExport = async () => {
+    const name = 'haruna-backup-' + new Date().toISOString().slice(0, 10) + '.json';
+    try {
+      await saveFile(new File([exportLibraryBackup()], name, { type: 'application/json' }));
+      setBackupMsg(null);
+    } catch {
+      setBackupMsg('Chưa lưu bản sao lưu.');
+    }
   };
 
   const handleImport = async (e: React.ChangeEvent<HTMLInputElement>) => {
@@ -146,6 +146,7 @@ export const SettingsScreen: React.FC<{ onBack: () => void }> = ({ onBack }) => 
 
       <section className="settings-card glass-surface">
         <h2 className="settings-group-title">Backup & Restore</h2>
+        <p className="status-text">Bản sao lưu gồm cả lịch sử nghe theo tháng của Recap.</p>
         <input ref={importRef} type="file" accept="application/json" hidden onChange={handleImport} />
         <div className="setting-actions">
           <button type="button" className="pill-btn" onClick={handleExport}>

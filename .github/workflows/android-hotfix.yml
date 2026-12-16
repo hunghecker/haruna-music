@@ -49,7 +49,7 @@ jobs:
           script: |
             adb install release-mobile/*.apk
             adb shell am start -n vn.id.qhung.harunamusic.buffertest/.MainActivity
-            node mobile/diagnose-android.mjs
+            node mobile/diagnose-android.mjs || { adb logcat -b crash -d | sed -E "s@https?://[^ ]+@[url]@g" | tail -100; exit 1; }
       - uses: actions/upload-artifact@v4
         if: always()
         with:

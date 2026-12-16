@@ -12,7 +12,8 @@ execFileSync('adb', ['forward', 'tcp:9223', `localabstract:${socket}`]);
 const pages = await fetch('http://localhost:9223/json').then(r => r.json());
 const page = pages.find(p => p.type === 'page');
 const ws = new WebSocket(page.webSocketDebuggerUrl);
-await new Promise(r => ws.onopen = r);
+await new Promise((resolve, reject) => { ws.onopen = resolve; ws.onerror = reject; });
+ws.onclose = () => { if (pending.size) { console.error("WebView connection closed"); process.exitCode = 1; } };
 let id = 0; const pending = new Map(), events = [];
 ws.onmessage = ({ data }) => {
   const m = JSON.parse(data);
@@ -24,6 +25,7 @@ ws.onmessage = ({ data }) => {
   }
 };
 const send = (method, params = {}) => new Promise((resolve, reject) => {
+  if (ws.readyState !== 1) return reject(Error('WebView disconnected'));
   const n = ++id; pending.set(n, m => m.error ? reject(Error(m.error.message)) : resolve(m.result));
   ws.send(JSON.stringify({ id: n, method, params }));
 });
@@ -62,7 +64,7 @@ try {
       window.__audios.push(audio);
       for (const event of ['playing', 'waiting', 'pause', 'error']) {
         audio.addEventListener(event, () => window.__playEvents.push({
-          event, time: audio.currentTime, ready: audio.readyState, ms: performance.now(),
+          event, source: audio.src.includes('_capacitor_http_interceptor_') ? (audio.src.includes('googlevideo.com') ? 'device' : 'host-native') : 'web', code: audio.error?.code, time: audio.currentTime, ready: audio.readyState, ms: performance.now(),
           buffered: audio.buffered.length ? audio.buffered.end(0) : 0
         }));
       }
@@ -110,6 +112,11 @@ try {
   console.log('First eight seconds', startup);
   if (startup.some(e => e.time > 0.1 && ['waiting', 'pause', 'error'].includes(e.event))) {
     throw Error('Audio interrupted in the first eight seconds');
+  }
+  if (process.env.VERIFY_NOTIFICATION === '1') {
+    await evaluate('window.__audios.find(a=>!a.paused).currentTime=75');
+    await until('window.__audios.some(a=>!a.paused && !a.seeking && a.currentTime>80)');
+    console.log('Playback beyond first 1 MiB passed');
   }
   if (process.env.VERIFY_RECOVERY === '1') {
     const position = await evaluate(`(() => {

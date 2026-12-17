@@ -23,16 +23,8 @@ export async function resolveYtdl(id: string, signal: AbortSignal): Promise<Fall
     contentLength: format.contentLength,
     bitrate: format.bitrate,
     expiresAt: Date.now() + 5 * 60_000,
-    async readRange(start, end, readSignal) {
-      const bytes = Buffer.allocUnsafe(end - start + 1);
-      let offset = 0;
-      for await (const chunk of media.read({ range: { start, end }, signal: readSignal })) {
-        if (offset + chunk.length > bytes.length) throw new Error('Oversized fallback range');
-        bytes.set(chunk, offset);
-        offset += chunk.length;
-      }
-      if (offset !== bytes.length) throw new Error('Incomplete fallback range');
-      return bytes;
+    readRange(start, end, readSignal) {
+      return media.read({ range: { start, end }, signal: readSignal });
     },
   };
 }

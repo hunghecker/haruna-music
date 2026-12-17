@@ -33,6 +33,12 @@ Từ **1.3.5**, Windows và Android kiểm tra phiên bản trên GitHub khi m�
 - **Quản lý thư viện** bằng playlist, bài yêu thích và nhạc trên máy. Khi nhập liên kết công khai từ Spotify hoặc Apple Music, Haruna tìm bản phát tương ứng trên YouTube Music.
 - **Tùy chỉnh âm thanh** với bộ cân bằng 5 băng tần và hẹn giờ tắt. Chuyển bài mượt (crossfade) không áp dụng khi một trong hai bài đến từ SoundCloud.
 
+## Điểm mới trong 1.3.8
+
+- **Windows x64** sửa lỗi khựng quanh giây thứ 3 khi nghe từ nguồn Haruna. Ứng dụng tăng bộ đệm ban đầu và chuyển tiếp dữ liệu ngay khi nhận được. Trên mạng chậm, bài hát có thể cần thêm thời gian để bắt đầu.
+- Khi nguồn chính trả HTTP 403 hoặc 410, ứng dụng Windows thử tải tiếp từ vị trí còn thiếu qua ytdl nếu định dạng và kích thước tệp khớp nhau.
+- **Android** cập nhật phiên bản lên 1.3.8, giữ nguyên cơ chế phát nhạc và Recap của 1.3.7.
+
 ## Điểm mới trong 1.3.7
 
 Mở **Haruna → Recap** để nhìn lại năm âm nhạc của bạn. Số phần hiển thị tùy vào lịch sử nghe trên thiết bị.

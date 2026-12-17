@@ -15,7 +15,7 @@ interface StreamMeta {
 }
 
 export interface FallbackStream extends StreamMeta {
-  readRange: (start: number, end: number, signal: AbortSignal) => Promise<Buffer>;
+  readRange: (start: number, end: number, signal: AbortSignal) => AsyncIterable<Uint8Array>;
 }
 type DirectStream = StreamMeta & { url: string; ua: string };
 type CachedStream = DirectStream | FallbackStream;
@@ -26,6 +26,23 @@ type StreamDiagnostic = Record<string, string | number>;
 const streamCache = new Map<string, CachedStream>();
 const MAX_STREAM_CACHE = 40;
 const CHUNK_SIZE = 1024 * 1024; // 1MB bounded range chunks
+const DESKTOP_START = 192 * 1024; // ~10 seconds at 160 kbps to cover slow range requests
+const DESKTOP_RANGE = 256 * 1024;
+
+async function* readBody(response: Response) {
+  if (!response.body) throw new Error('Empty audio response');
+  const reader = response.body.getReader();
+  try {
+    while (true) {
+      const { done, value } = await reader.read();
+      if (done) return;
+      yield value;
+    }
+  } finally {
+    await reader.cancel().catch(() => {});
+  }
+}
+
 let cachedVisionOsVisitor: { id: string; expiresAt: number } | null = null;
 
 function setStreamCache(videoId: string, entry: CachedStream) {
@@ -647,12 +664,12 @@ export async function handleMusicApi(req: IncomingMessage, res: ServerResponse, 
       let offset = start;
       while (offset <= end && !signal.aborted && !res.destroyed) {
         // Deliver enough data for playback before buffering the larger ranges.
-        const chunkSize = fallback && offset === start ? 64 * 1024 : CHUNK_SIZE;
+        const chunkSize = !fallback ? CHUNK_SIZE : offset === start ? DESKTOP_START : DESKTOP_RANGE;
         const chunkEnd = Math.min(offset + chunkSize - 1, end);
         const chunkSignal = fallback ? AbortSignal.any([signal, AbortSignal.timeout(12000)]) : signal;
-        let chunk: Buffer;
+        let parts: AsyncIterable<Uint8Array>;
         if ('readRange' in chosen) {
-          chunk = await chosen.readRange(offset, chunkEnd, chunkSignal);
+          parts = chosen.readRange(offset, chunkEnd, chunkSignal);
         } else {
           const fetchChunk = (stream: DirectStream) => fetch(stream.url, {
             headers: {
@@ -663,10 +680,21 @@ export async function handleMusicApi(req: IncomingMessage, res: ServerResponse, 
           });
           let upstream = await fetchChunk(chosen);
 
-          // If cached URL expired/403 mid-stream, refresh once
+          // A direct URL may accept probes but reject ranges after the first MiB.
           if (upstream.status === 403 || upstream.status === 410) {
             await upstream.body?.cancel();
             streamCache.delete(videoId);
+            // Keep the renderer response open. Resume at the first missing byte
+            // only for a matching representation, never splice different encodings.
+            if (fallback && !chunkSignal.aborted) {
+              const alternate = await fallback(videoId, chunkSignal).catch(() => null);
+              if (signal.aborted || res.destroyed) return;
+              if (alternate && alternate.contentLength === total && alternate.mimeType === chosen.mimeType) {
+                chosen = alternate;
+                setStreamCache(videoId, alternate);
+                continue;
+              }
+            }
             const refreshed = await resolveDirect(videoId, piped, chunkSignal);
             if (!refreshed || refreshed.contentLength !== total || refreshed.mimeType !== chosen.mimeType) {
               throw new Error('Stream changed; reopen audio');
@@ -680,12 +708,27 @@ export async function handleMusicApi(req: IncomingMessage, res: ServerResponse, 
             await upstream.body?.cancel();
             throw new Error(`Upstream HTTP ${upstream.status}`);
           }
-          chunk = Buffer.from(await upstream.arrayBuffer());
+          parts = readBody(upstream);
         }
-        if (chunk.length !== chunkEnd - offset + 1) throw new Error('Incomplete upstream range');
-        if (signal.aborted || res.destroyed) break;
-        offset += chunk.length;
-        await new Promise<void>((resolve, reject) => res.write(chunk, error => error ? reject(error) : resolve()));
+
+        // Validate the first response before sending headers. Once playing, forward
+        // desktop audio as it arrives instead of draining the initial buffer.
+        const expected = chunkEnd - offset + 1;
+        const pending = !fallback || offset === start ? Buffer.allocUnsafe(expected) : null;
+        let received = 0;
+        const write = (part: Uint8Array) => new Promise<void>((resolve, reject) =>
+          res.write(part, error => error ? reject(error) : resolve()));
+        for await (const part of parts) {
+          if (signal.aborted || res.destroyed) return;
+          if (received + part.length > expected) throw new Error('Oversized upstream range');
+          if (pending) pending.set(part, received);
+          else if (part.length) await write(part);
+          received += part.length;
+        }
+        if (received !== expected) throw new Error('Incomplete upstream range');
+        if (signal.aborted || res.destroyed) return;
+        if (pending) await write(pending);
+        offset = chunkEnd + 1;
       }
       if (!res.destroyed) res.end();
     } catch {
